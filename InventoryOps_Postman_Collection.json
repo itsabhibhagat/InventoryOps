@@ -1,0 +1,497 @@
+{
+	"info": {
+		"_postman_id": "8b51234a-9e12-4c28-8d02-123456789abc",
+		"name": "InventoryOps Microservices API Collection",
+		"description": "Complete Postman collection for testing Eureka Server, Employee Service, and Payroll Service with individual employee payroll and customizable reference payslip generation.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"variable": [
+		{
+			"key": "eureka_url",
+			"value": "http://localhost:8761",
+			"type": "string"
+		},
+		{
+			"key": "employee_url",
+			"value": "http://localhost:8081",
+			"type": "string"
+		},
+		{
+			"key": "payroll_url",
+			"value": "http://localhost:8082",
+			"type": "string"
+		},
+		{
+			"key": "employeeId",
+			"value": "EMP-1001",
+			"type": "string"
+		},
+		{
+			"key": "periodId",
+			"value": "1",
+			"type": "string"
+		},
+		{
+			"key": "payslipId",
+			"value": "1",
+			"type": "string"
+		}
+	],
+	"item": [
+		{
+			"name": "0. Eureka & Swagger UI",
+			"item": [
+				{
+					"name": "Eureka Dashboard",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{eureka_url}}/eureka/apps",
+							"host": ["{{eureka_url}}"],
+							"path": ["eureka", "apps"]
+						},
+						"description": "Returns all microservices currently registered with Eureka."
+					}
+				},
+				{
+					"name": "Employee Service OpenAPI Docs",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{employee_url}}/v3/api-docs",
+							"host": ["{{employee_url}}"],
+							"path": ["v3", "api-docs"]
+						},
+						"description": "Swagger OpenAPI JSON definition for Employee Service. Swagger UI: http://localhost:8081/swagger-ui.html"
+					}
+				},
+				{
+					"name": "Payroll Service OpenAPI Docs",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{payroll_url}}/v3/api-docs",
+							"host": ["{{payroll_url}}"],
+							"path": ["v3", "api-docs"]
+						},
+						"description": "Swagger OpenAPI JSON definition for Payroll Service. Swagger UI: http://localhost:8082/swagger-ui.html"
+					}
+				}
+			]
+		},
+		{
+			"name": "1. Employee Service",
+			"item": [
+				{
+					"name": "Create Employee",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.employeeId) {",
+									"    pm.collectionVariables.set('employeeId', jsonData.employeeId);",
+									"    console.log('Saved employeeId:', jsonData.employeeId);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"firstName\": \"Alex\",\n  \"middleName\": \"Kumar\",\n  \"lastName\": \"Sharma\",\n  \"phoneNumber\": \"+91-9876543210\",\n  \"address\": \"Tower B, 5th Floor, Silicon Valley Tech Park, Whitefield, Bangalore, Karnataka\",\n  \"emergencyContactNumber\": \"+91-9123456789\",\n  \"department\": \"ENGINEERING\",\n  \"jobTitle\": \"SENIOR_ENGINEER\",\n  \"workLocation\": \"HYBRID\",\n  \"joiningDate\": \"2024-03-01\",\n  \"aadharNumber\": \"987654321099\",\n  \"panCardNumber\": \"ABCDE1234F\",\n  \"pfNumber\": \"KA/BLR/0012345/000/0007890\",\n  \"pfUan\": \"100987654321\",\n  \"bankAccountNumber\": \"987654321000\",\n  \"bankName\": \"National Bank\",\n  \"ifscCode\": \"NATB0001234\"\n}"
+						},
+						"url": {
+							"raw": "{{employee_url}}/api/v1/employees",
+							"host": ["{{employee_url}}"],
+							"path": ["api", "v1", "employees"]
+						},
+						"description": "Creates employee with PAN, PF No, UAN, Bank details and publishes EmployeeCreatedEvent to sync with Payroll."
+					}
+				},
+				{
+					"name": "Get All Employees (Paginated)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{employee_url}}/api/v1/employees?page=0&size=10",
+							"host": ["{{employee_url}}"],
+							"path": ["api", "v1", "employees"],
+							"query": [
+								{
+									"key": "page",
+									"value": "0"
+								},
+								{
+									"key": "size",
+									"value": "10"
+								}
+							]
+						}
+					}
+				},
+				{
+					"name": "Get Employee by Business ID",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{employee_url}}/api/v1/employees/{{employeeId}}",
+							"host": ["{{employee_url}}"],
+							"path": ["api", "v1", "employees", "{{employeeId}}"]
+						}
+					}
+				},
+				{
+					"name": "Filter by Department",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{employee_url}}/api/v1/employees/department/ENGINEERING",
+							"host": ["{{employee_url}}"],
+							"path": ["api", "v1", "employees", "department", "ENGINEERING"]
+						}
+					}
+				},
+				{
+					"name": "Filter by Status",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{employee_url}}/api/v1/employees/status/ACTIVE",
+							"host": ["{{employee_url}}"],
+							"path": ["api", "v1", "employees", "status", "ACTIVE"]
+						}
+					}
+				},
+				{
+					"name": "Partial Update Employee (PATCH)",
+					"request": {
+						"method": "PATCH",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"phoneNumber\": \"+91-9988776655\",\n  \"workLocation\": \"REMOTE\"\n}"
+						},
+						"url": {
+							"raw": "{{employee_url}}/api/v1/employees/{{employeeId}}",
+							"host": ["{{employee_url}}"],
+							"path": ["api", "v1", "employees", "{{employeeId}}"]
+						}
+					}
+				},
+				{
+					"name": "Deactivate Employee (Soft Delete)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{employee_url}}/api/v1/employees/{{employeeId}}",
+							"host": ["{{employee_url}}"],
+							"path": ["api", "v1", "employees", "{{employeeId}}"]
+						},
+						"description": "Sets status to TERMINATED and fires EmployeeDeactivatedEvent to notify Payroll."
+					}
+				},
+				{
+					"name": "Get Internal Employee (for Payroll)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{employee_url}}/internal/v1/employees/{{employeeId}}",
+							"host": ["{{employee_url}}"],
+							"path": ["internal", "v1", "employees", "{{employeeId}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "2. Payroll - Salary Structures",
+			"item": [
+				{
+					"name": "Create Salary Structure",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"basicSalary\": 50000.00,\n  \"effectiveFrom\": \"2024-03-01\",\n  \"components\": [\n    {\n      \"componentType\": \"EARNING\",\n      \"componentName\": \"House Rent Allowance (HRA)\",\n      \"calculationType\": \"PERCENTAGE\",\n      \"value\": 40.00\n    },\n    {\n      \"componentType\": \"EARNING\",\n      \"componentName\": \"Special Allowance\",\n      \"calculationType\": \"FIXED_AMOUNT\",\n      \"value\": 10000.00\n    },\n    {\n      \"componentType\": \"DEDUCTION\",\n      \"componentName\": \"PF\",\n      \"calculationType\": \"PERCENTAGE\",\n      \"value\": 12.00\n    },\n    {\n      \"componentType\": \"DEDUCTION\",\n      \"componentName\": \"PROF TAX\",\n      \"calculationType\": \"FIXED_AMOUNT\",\n      \"value\": 200.00\n    },\n    {\n      \"componentType\": \"DEDUCTION\",\n      \"componentName\": \"LABOUR WELFARE FUND\",\n      \"calculationType\": \"FIXED_AMOUNT\",\n      \"value\": 50.00\n    }\n  ]\n}"
+						},
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/salary-structures",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "salary-structures"]
+						},
+						"description": "Configures Basic: 50,000, HRA (40%): 20,000, Special Allowance: 10,000, PF (12%): 6,000, PROF TAX: 200, LABOUR WELFARE FUND: 50."
+					}
+				},
+				{
+					"name": "Get Active Salary Structure",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/salary-structures/employee/{{employeeId}}",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "salary-structures", "employee", "{{employeeId}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "3. Individual Employee Payroll",
+			"item": [
+				{
+					"name": "Generate Employee Payroll",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.id) {",
+									"    pm.collectionVariables.set('payslipId', jsonData.id);",
+									"    console.log('Saved payslipId:', jsonData.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"month\": 7,\n  \"year\": 2026,\n  \"effectiveWorkDays\": 31,\n  \"lopDays\": 0\n}"
+						},
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/payroll/employees/{{employeeId}}/generate",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "payroll", "employees", "{{employeeId}}", "generate"]
+						},
+						"description": "Generates individual payslip for employee for Jul 2026 with 31 effective work days and 0 LOP."
+					}
+				},
+				{
+					"name": "View / Print HTML Payslip (Browser/Print View)",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "text/html"
+							}
+						],
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/payroll/employees/{{employeeId}}/payslips/{{payslipId}}/html",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "payroll", "employees", "{{employeeId}}", "payslips", "{{payslipId}}", "html"]
+						},
+						"description": "Renders professional printable HTML payslip. Open in browser to print or save as PDF!"
+					}
+				},
+				{
+					"name": "Get Employee Payslip Details (JSON)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/payroll/employees/{{employeeId}}/payslips/{{payslipId}}",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "payroll", "employees", "{{employeeId}}", "payslips", "{{payslipId}}"]
+						}
+					}
+				},
+				{
+					"name": "Get All Payslips for Employee",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/payroll/employees/{{employeeId}}/payslips",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "payroll", "employees", "{{employeeId}}", "payslips"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "4. Batch Period Payroll Workflow",
+			"item": [
+				{
+					"name": "1. Create Payroll Period",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.id) {",
+									"    pm.collectionVariables.set('periodId', jsonData.id);",
+									"    console.log('Saved periodId:', jsonData.id);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"month\": 7,\n  \"year\": 2026\n}"
+						},
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/payroll/periods",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "payroll", "periods"]
+						}
+					}
+				},
+				{
+					"name": "2. Calculate Payroll for Period",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/payroll/periods/{{periodId}}/calculate",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "payroll", "periods", "{{periodId}}", "calculate"]
+						},
+						"description": "Calculates payslips for all active employees who have an active salary structure."
+					}
+				},
+				{
+					"name": "3. Get Payroll Period Details",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/payroll/periods/{{periodId}}",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "payroll", "periods", "{{periodId}}"]
+						}
+					}
+				},
+				{
+					"name": "4. Approve Payroll Period",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/payroll/periods/{{periodId}}/approve",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "payroll", "periods", "{{periodId}}", "approve"]
+						}
+					}
+				},
+				{
+					"name": "5. Process Payroll Period (Disburse & Lock)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{payroll_url}}/api/v1/payroll/periods/{{periodId}}/process",
+							"host": ["{{payroll_url}}"],
+							"path": ["api", "v1", "payroll", "periods", "{{periodId}}", "process"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "5. Internal Webhook Testing",
+			"item": [
+				{
+					"name": "Simulate Employee Created Webhook",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"employeeId\": \"EMP-9001\",\n  \"firstName\": \"Demo\",\n  \"lastName\": \"User\",\n  \"department\": \"ENGINEERING\",\n  \"designation\": \"SOFTWARE_ENGINEER\",\n  \"workLocation\": \"BANGALORE\",\n  \"joiningDate\": \"2024-03-01\",\n  \"panNumber\": \"ABCDE1234F\",\n  \"pfNumber\": \"KA/BLR/0012345/000/0007890\",\n  \"pfUan\": \"100987654321\",\n  \"bankAccountNumber\": \"987654321000\",\n  \"bankName\": \"National Bank\",\n  \"ifscCode\": \"NATB0001234\"\n}"
+						},
+						"url": {
+							"raw": "{{payroll_url}}/internal/v1/events/employee-created",
+							"host": ["{{payroll_url}}"],
+							"path": ["internal", "v1", "events", "employee-created"]
+						}
+					}
+				},
+				{
+					"name": "Simulate Employee Deactivated Webhook",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"employeeId\": \"EMP-9001\",\n  \"deactivationDate\": \"2026-08-15\"\n}"
+						},
+						"url": {
+							"raw": "{{payroll_url}}/internal/v1/events/employee-deactivated",
+							"host": ["{{payroll_url}}"],
+							"path": ["internal", "v1", "events", "employee-deactivated"]
+						}
+					}
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,6 @@
+package com.InventoryOps.payroll.enums;
+
+public enum EarningType {
+    BASIC_SALARY, HOUSE_RENT_ALLOWANCE, DEARNESS_ALLOWANCE,
+    SPECIAL_ALLOWANCE, OVERTIME, BONUS, COMMISSION, OTHER
+}

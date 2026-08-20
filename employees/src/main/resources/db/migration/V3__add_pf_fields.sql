@@ -1,0 +1,2 @@
+ALTER TABLE employees ADD COLUMN pf_number VARCHAR(50);
+ALTER TABLE employees ADD COLUMN pf_uan VARCHAR(50);
