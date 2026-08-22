@@ -8,13 +8,13 @@ import com.InventoryOps.employees.enums.Department;
 import com.InventoryOps.employees.enums.EmploymentStatus;
 import com.InventoryOps.employees.exception.DuplicateAadharException;
 import com.InventoryOps.employees.exception.EmployeeNotFoundException;
+import com.InventoryOps.employees.event.OutboxWriter;
 import com.InventoryOps.employees.repository.EmployeeRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -35,7 +35,7 @@ class EmployeeServiceTest {
     private EmployeeRepository employeeRepository;
 
     @Mock
-    private ApplicationEventPublisher eventPublisher;
+    private OutboxWriter outboxWriter;
 
     @InjectMocks
     private EmployeeServiceImpl employeeService;
@@ -57,7 +57,7 @@ class EmployeeServiceTest {
 
         assertThat(response).isNotNull();
         assertThat(response.employeeId()).isEqualTo("EMP-1001");
-        verify(eventPublisher).publishEvent(any());
+        verify(outboxWriter).append(any(), any(), any(), any());
     }
 
     @Test
@@ -117,7 +117,7 @@ class EmployeeServiceTest {
         
         assertThat(employee.getEmploymentStatus()).isEqualTo(EmploymentStatus.TERMINATED);
         verify(employeeRepository).save(employee);
-        verify(eventPublisher).publishEvent(any());
+        verify(outboxWriter).append(any(), any(), any(), any());
     }
 
     @Test

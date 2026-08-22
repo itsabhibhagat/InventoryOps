@@ -43,6 +43,12 @@
             <artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>
         </dependency>
         <dependency>
+            <!-- Consumes employee.events (architecture doc Section 13/16), replacing the old
+                 /internal/v1/events/* HTTP webhook that Employee Service pushed to directly. -->
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <scope>runtime</scope>

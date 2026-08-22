@@ -17,6 +17,3 @@ spring:
 eureka:
   client:
     enabled: false
-
-app:
-  payroll-service-url: http://localhost:8082

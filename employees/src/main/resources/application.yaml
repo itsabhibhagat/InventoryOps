@@ -20,6 +20,14 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
 
 eureka:
   client:
@@ -29,4 +37,10 @@ eureka:
     prefer-ip-address: true
 
 app:
-  payroll-service-url: http://localhost:8082
+  kafka:
+    topic:
+      employee-events: employee.events
+    outbox:
+      relay-fixed-delay-ms: 2000
+      batch-size: 100
+      max-attempts: 10

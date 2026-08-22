@@ -1,0 +1,11 @@
+# Activate with --spring.profiles.active=local (or SPRING_PROFILES_ACTIVE=local).
+#
+# Only for local development where Auth Service isn't actually running yet. The base
+# application.yml defaults to fail-CLOSED when Auth is unreachable (ServiceStatusGuard) — the
+# correct posture once a real Auth Service exists. This profile explicitly opts back into
+# fail-OPEN so you can exercise the rest of the API without standing up Auth Service first.
+#
+# Never active by default, and never point this profile's config at a real deployment.
+app:
+  auth-service:
+    dev-assume-enabled: true

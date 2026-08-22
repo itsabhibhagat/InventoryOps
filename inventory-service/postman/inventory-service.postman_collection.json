@@ -1,0 +1,548 @@
+{
+  "info": {
+    "_postman_id": "8f2a1b10-1234-4abc-9def-inventory-service",
+    "name": "Inventory Service",
+    "description": "Phase 1 Inventory microservice API. Import the companion 'Inventory Service - Local' environment too. Since this service sits behind an API Gateway and trusts gateway-injected headers (X-Org-Id, X-User-Id, X-Permissions, X-Location-Scope), a collection-level pre-request script injects them on every call from environment variables so you can call the service directly for testing.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.request.headers.upsert({ key: 'X-Org-Id', value: pm.environment.get('orgId') });",
+          "pm.request.headers.upsert({ key: 'X-User-Id', value: pm.environment.get('userId') });",
+          "pm.request.headers.upsert({ key: 'X-Permissions', value: pm.environment.get('permissions') });",
+          "var scope = pm.environment.get('locationScope');",
+          "if (scope) { pm.request.headers.upsert({ key: 'X-Location-Scope', value: scope }); }"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8082" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Liveness (/healthz)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/healthz" }
+        },
+        {
+          "name": "Readiness (/readyz)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/readyz" }
+        }
+      ]
+    },
+    {
+      "name": "API Docs",
+      "item": [
+        {
+          "name": "OpenAPI JSON (/v3/api-docs)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/v3/api-docs" }
+        },
+        {
+          "name": "Swagger UI (open in browser, not via Send)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/swagger-ui.html" },
+          "description": "Postman will render this as raw HTML — open the URL directly in a browser instead. Calls made from the Swagger UI itself still need X-Org-Id/X-User-Id/X-Permissions added manually via 'Try it out', since there's no gateway or pre-request script there."
+        }
+      ]
+    },
+    {
+      "name": "Categories",
+      "item": [
+        {
+          "name": "List Categories",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/categories" }
+        },
+        {
+          "name": "Create Category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.environment.set('categoryId', body.id);",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/categories",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Spare Parts\"\n}" }
+          }
+        },
+        {
+          "name": "Rename Category",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/categories/{{categoryId}}",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Spare Parts (renamed)\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Units",
+      "item": [
+        {
+          "name": "List Units",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/units" }
+        },
+        {
+          "name": "Create Unit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.environment.set('unitId', body.id);",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/units",
+            "body": { "mode": "raw", "raw": "{\n  \"code\": \"PCS\",\n  \"name\": \"Pieces\"\n}" }
+          }
+        },
+        {
+          "name": "Rename Unit",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/units/{{unitId}}",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Pieces (renamed)\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Locations",
+      "item": [
+        {
+          "name": "List Locations",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/locations?page=0&size=20" }
+        },
+        {
+          "name": "Get Location by Id",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/locations/{{warehouseLocationId}}" }
+        },
+        {
+          "name": "Create Warehouse Location",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.environment.set('warehouseLocationId', body.id);",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/locations",
+            "body": { "mode": "raw", "raw": "{\n  \"type\": \"WAREHOUSE\",\n  \"name\": \"Main Warehouse\"\n}" }
+          }
+        },
+        {
+          "name": "Create Outlet Location",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.environment.set('outletLocationId', body.id);",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/locations",
+            "body": { "mode": "raw", "raw": "{\n  \"type\": \"OUTLET\",\n  \"name\": \"Downtown Outlet\"\n}" }
+          }
+        },
+        {
+          "name": "Update Location (rename / deactivate)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/locations/{{warehouseLocationId}}",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Main Warehouse (Renamed)\",\n  \"isActive\": true\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Products",
+      "item": [
+        {
+          "name": "List Products",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/products?page=0&size=20" }
+        },
+        {
+          "name": "Get Product by Id",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/products/{{productId}}" }
+        },
+        {
+          "name": "Create Product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.environment.set('productId', body.id);",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/products",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku\": \"BOLT-M8\",\n  \"name\": \"M8 Bolt\",\n  \"categoryId\": \"{{categoryId}}\",\n  \"unitId\": \"{{unitId}}\",\n  \"type\": \"PART\",\n  \"isBatchTracked\": false,\n  \"isExpiryTracked\": false,\n  \"customAttributes\": { \"material\": \"steel\" }\n}"
+            }
+          }
+        },
+        {
+          "name": "Update Product (partial update / deactivate)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/products/{{productId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"M8 Bolt (Zinc Plated)\",\n  \"customAttributes\": { \"material\": \"steel\", \"finish\": \"zinc\" }\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Suppliers",
+      "item": [
+        {
+          "name": "List Suppliers",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/suppliers?page=0&size=20" }
+        },
+        {
+          "name": "Get Supplier by Id",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/suppliers/{{supplierId}}" }
+        },
+        {
+          "name": "Create Supplier",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.environment.set('supplierId', body.id);",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/suppliers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Acme Fasteners\",\n  \"contactInfo\": { \"email\": \"sales@acme-fasteners.example\", \"phone\": \"+1-555-0100\" }\n}"
+            }
+          }
+        },
+        {
+          "name": "Update Supplier (partial update / deactivate)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/suppliers/{{supplierId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contactInfo\": { \"email\": \"orders@acme-fasteners.example\", \"phone\": \"+1-555-0100\" }\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Stock",
+      "item": [
+        {
+          "name": "List Stock Balances",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/stock?page=0&size=20" }
+        },
+        {
+          "name": "Stock Below Reorder Level",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/stock/below-reorder-level" }
+        },
+        {
+          "name": "Set Reorder Level",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/stock/{{productId}}/{{warehouseLocationId}}/reorder-level",
+            "body": { "mode": "raw", "raw": "{\n  \"reorderLevel\": 20\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Stock Movements",
+      "item": [
+        {
+          "name": "Stock In",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "url": "{{baseUrl}}/api/v1/inventory/stock-in",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"locationId\": \"{{warehouseLocationId}}\",\n  \"qty\": 100,\n  \"unitCost\": 2.50,\n  \"batchNo\": null,\n  \"expiryDate\": null,\n  \"referenceType\": \"MANUAL\",\n  \"referenceId\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "Stock Out (returns an array — one entry per batch consumed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "url": "{{baseUrl}}/api/v1/inventory/stock-out",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"locationId\": \"{{warehouseLocationId}}\",\n  \"qty\": 10,\n  \"activityId\": \"{{activityId}}\",\n  \"employeeId\": \"{{employeeId}}\",\n  \"referenceType\": \"MANUAL\",\n  \"referenceId\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "Transfer (Warehouse -> Outlet)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "url": "{{baseUrl}}/api/v1/inventory/transfer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"fromLocationId\": \"{{warehouseLocationId}}\",\n  \"toLocationId\": \"{{outletLocationId}}\",\n  \"qty\": 15,\n  \"referenceType\": \"MANUAL\",\n  \"referenceId\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "Adjustment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "url": "{{baseUrl}}/api/v1/inventory/adjustment",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"locationId\": \"{{warehouseLocationId}}\",\n  \"deltaQty\": -2,\n  \"reason\": \"Cycle count correction\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Transaction History (product @ location)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/inventory/products/{{productId}}/locations/{{warehouseLocationId}}/transactions?page=0&size=20"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Wastage",
+      "item": [
+        {
+          "name": "Record Wastage",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "url": "{{baseUrl}}/api/v1/inventory/wastage",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"locationId\": \"{{warehouseLocationId}}\",\n  \"qty\": 3,\n  \"reasonCode\": \"DAMAGED\",\n  \"employeeId\": \"{{employeeId}}\",\n  \"activityId\": null,\n  \"evidenceFileId\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "List Wastage",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/wastage?page=0&size=20" }
+        }
+      ]
+    },
+    {
+      "name": "Purchase Orders",
+      "item": [
+        {
+          "name": "List Purchase Orders",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/purchase-orders?page=0&size=20" }
+        },
+        {
+          "name": "Get Purchase Order by Id",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/purchase-orders/{{purchaseOrderId}}" }
+        },
+        {
+          "name": "Create Purchase Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.environment.set('purchaseOrderId', body.id);",
+                  "if (body.items && body.items.length > 0) {",
+                  "  pm.environment.set('purchaseOrderItemId', body.items[0].id);",
+                  "}",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/purchase-orders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"supplierId\": \"{{supplierId}}\",\n  \"locationId\": \"{{warehouseLocationId}}\",\n  \"expectedDeliveryDate\": \"2020-01-01\",\n  \"items\": [\n    { \"productId\": \"{{productId}}\", \"qty\": 50, \"unitPrice\": 2.25 }\n  ]\n}"
+            },
+            "description": "expectedDeliveryDate is deliberately set in the past here (2020-01-01) so this PO shows up immediately in 'List Overdue Purchase Orders' below, for testing. Use a real future date normally."
+          }
+        },
+        {
+          "name": "List Overdue Purchase Orders",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/inventory/purchase-orders/overdue",
+            "description": "The 'PO delayed' exception rule (architecture doc Section 2B/21) — POs still SUBMITTED/PARTIALLY_RECEIVED whose expectedDeliveryDate has passed. Also logs a WARN server-side when non-empty."
+          }
+        },
+        {
+          "name": "Set Delay Reason",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/purchase-orders/{{purchaseOrderId}}/delay-reason",
+            "body": { "mode": "raw", "raw": "{\n  \"reason\": \"Supplier reports factory backlog, revised ETA next week\"\n}" }
+          }
+        },
+        {
+          "name": "Receive Goods Against PO",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/purchase-orders/{{purchaseOrderId}}/goods-receipts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lines\": [\n    { \"purchaseOrderItemId\": \"{{purchaseOrderItemId}}\", \"receivedQty\": 50, \"unitCost\": 2.25 }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Cancel Purchase Order",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/inventory/purchase-orders/{{purchaseOrderId}}/cancel",
+            "description": "Only valid while the PO is still DRAFT/SUBMITTED — run this against a freshly-created PO that hasn't been received yet, not the one used in the goods-receipt flow above (which will already be RECEIVED)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Activities (Jobs/Recipes) & Cost",
+      "item": [
+        {
+          "name": "Create Activity",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "pm.environment.set('activityId', body.id);",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/activities",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"JOB\",\n  \"name\": \"Job #4821 - Brake service\",\n  \"locationId\": \"{{warehouseLocationId}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Activity by Id",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/activities/{{activityId}}" }
+        },
+        {
+          "name": "Add Labor to Activity",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/inventory/activities/{{activityId}}/labor",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"hours\": 2.5\n}"
+            }
+          }
+        },
+        {
+          "name": "Get Activity Cost Roll-up",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/inventory/activities/{{activityId}}/cost" }
+        }
+      ]
+    }
+  ]
+}

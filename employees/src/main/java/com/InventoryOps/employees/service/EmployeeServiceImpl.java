@@ -4,18 +4,19 @@ import com.InventoryOps.employees.dto.*;
 import com.InventoryOps.employees.entity.Employee;
 import com.InventoryOps.employees.enums.Department;
 import com.InventoryOps.employees.enums.EmploymentStatus;
-import com.InventoryOps.employees.event.*;
+import com.InventoryOps.employees.event.OutboxWriter;
 import com.InventoryOps.employees.exception.*;
 import com.InventoryOps.employees.repository.EmployeeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Service
@@ -25,8 +26,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public class EmployeeServiceImpl implements EmployeeService {
 
     private final EmployeeRepository employeeRepository;
-    private final ApplicationEventPublisher eventPublisher;
-    
+    private final OutboxWriter outboxWriter;
+
     // Fallback counter for H2/tests where sequence doesn't exist
     private static final AtomicLong fallbackCounter = new AtomicLong(1000);
 
@@ -66,16 +67,8 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee saved = employeeRepository.save(employee);
         log.info("Created employee: {}", saved.getEmployeeId());
 
-        // Publish domain event
-        eventPublisher.publishEvent(new EmployeeCreatedEvent(
-                this, saved.getEmployeeId(), saved.getFirstName(), saved.getLastName(),
-                saved.getDepartment() != null ? saved.getDepartment().name() : null,
-                saved.getJobTitle() != null ? saved.getJobTitle().name() : null,
-                saved.getWorkLocation() != null ? saved.getWorkLocation().name() : null,
-                saved.getJoiningDate(), saved.getPanCardNumber(), saved.getPfNumber(),
-                saved.getPfUan(), saved.getBankAccountNumber(),
-                saved.getBankName(), saved.getIfscCode()
-        ));
+        // Outbox write — same transaction as the row above (architecture doc Section 16/19).
+        outboxWriter.append("Employee", saved.getEmployeeId(), "EmployeeCreated", employeePayload(saved));
 
         return EmployeeResponse.from(saved);
     }
@@ -129,15 +122,7 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee saved = employeeRepository.save(employee);
         log.info("Updated employee: {}", saved.getEmployeeId());
 
-        eventPublisher.publishEvent(new EmployeeUpdatedEvent(
-                this, saved.getEmployeeId(), saved.getFirstName(), saved.getLastName(),
-                saved.getDepartment() != null ? saved.getDepartment().name() : null,
-                saved.getJobTitle() != null ? saved.getJobTitle().name() : null,
-                saved.getWorkLocation() != null ? saved.getWorkLocation().name() : null,
-                saved.getJoiningDate(), saved.getPanCardNumber(), saved.getPfNumber(),
-                saved.getPfUan(), saved.getBankAccountNumber(),
-                saved.getBankName(), saved.getIfscCode()
-        ));
+        outboxWriter.append("Employee", saved.getEmployeeId(), "EmployeeUpdated", employeePayload(saved));
 
         return EmployeeResponse.from(saved);
     }
@@ -150,9 +135,8 @@ public class EmployeeServiceImpl implements EmployeeService {
         employeeRepository.save(employee);
         log.info("Deactivated employee: {}", employeeId);
 
-        eventPublisher.publishEvent(new EmployeeDeactivatedEvent(
-                this, employeeId, LocalDate.now()
-        ));
+        outboxWriter.append("Employee", employeeId, "EmployeeDeactivated",
+                Map.of("employeeId", employeeId, "deactivationDate", LocalDate.now().toString()));
     }
 
     @Override
@@ -172,6 +156,25 @@ public class EmployeeServiceImpl implements EmployeeService {
     private Employee findByEmployeeIdOrThrow(String employeeId) {
         return employeeRepository.findByEmployeeId(employeeId)
                 .orElseThrow(() -> new EmployeeNotFoundException(employeeId));
+    }
+
+    /** Shared payload shape for EmployeeCreated/EmployeeUpdated (architecture doc Section 34). */
+    private Map<String, Object> employeePayload(Employee e) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("employeeId", e.getEmployeeId());
+        payload.put("firstName", e.getFirstName());
+        payload.put("lastName", e.getLastName());
+        payload.put("department", e.getDepartment() != null ? e.getDepartment().name() : null);
+        payload.put("designation", e.getJobTitle() != null ? e.getJobTitle().name() : null);
+        payload.put("workLocation", e.getWorkLocation() != null ? e.getWorkLocation().name() : null);
+        payload.put("joiningDate", e.getJoiningDate() != null ? e.getJoiningDate().toString() : null);
+        payload.put("panNumber", e.getPanCardNumber());
+        payload.put("pfNumber", e.getPfNumber());
+        payload.put("pfUan", e.getPfUan());
+        payload.put("bankAccountNumber", e.getBankAccountNumber());
+        payload.put("bankName", e.getBankName());
+        payload.put("ifscCode", e.getIfscCode());
+        return payload;
     }
 
     private String generateEmployeeId() {

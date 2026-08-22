@@ -1,0 +1,136 @@
+spring:
+  application:
+    name: inventory-service
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/inventory_saas}
+    username: ${DB_USERNAME:inventory_app}
+    password: ${DB_PASSWORD:inventory_app}
+    hikari:
+      schema: inventory
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+
+  jpa:
+    open-in-view: true
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: inventory
+        jdbc.time_zone: UTC
+        format_sql: false
+    show-sql: false
+
+  flyway:
+    enabled: true
+    schemas: inventory
+    default-schema: inventory
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    # Flyway gets its OWN connection, as the schema-owning migration role — deliberately NOT the
+    # same as spring.datasource.* (which is the least-privilege runtime role). If these pointed at
+    # the same user, that user would own every table it creates, and Postgres Row-Level Security
+    # never applies to a table's owner — RLS would be a silent no-op. See
+    # docker/postgres-init/01-roles.sql for how the two roles are provisioned.
+    url: ${FLYWAY_URL:jdbc:postgresql://localhost:5433/inventory_saas}
+    user: ${FLYWAY_USERNAME:inventory_owner}
+    password: ${FLYWAY_PASSWORD:inventory_owner}
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: inventory-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  # 8081 = employees, 8082 = payroll (see employees/payroll application.yaml) — this service takes 8083.
+  port: ${SERVER_PORT:8083}
+  shutdown: graceful
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
+# ---------------------------------------------------------------------------
+# Application-specific configuration.
+# Inventory Service is a downstream business microservice behind the API
+# Gateway (architecture doc, Section 10/11). It trusts the following
+# gateway-injected headers on every request and NEVER reads tenant/identity
+# information from the request body or query string (Section 4):
+#   X-Org-Id, X-User-Id, X-Request-Id, X-Correlation-Id,
+#   X-Permissions (comma-separated resolved permission codes),
+#   X-Location-Scope (comma-separated location UUIDs the user is scoped to;
+#                      empty/absent = no location restriction, e.g. Org Admin)
+# ---------------------------------------------------------------------------
+app:
+  service-name: INVENTORY
+  kafka:
+    topic:
+      inventory-events: inventory.events
+    outbox:
+      relay-fixed-delay-ms: 2000
+      batch-size: 100
+      # An event that fails this many times in a row is marked FAILED (and logged at ERROR)
+      # instead of being retried forever — see OutboxRelayScheduler.
+      max-attempts: 10
+  auth-service:
+    base-url: ${AUTH_SERVICE_BASE_URL:http://auth-service:8081}
+    internal-service-token: ${AUTH_SERVICE_INTERNAL_TOKEN:dev-internal-token}
+    service-config-cache-ttl-seconds: 30
+    # If Auth is unreachable, a cached value up to this old is still trusted (bounded fail-open —
+    # covers a real Auth blip without an outage silently defeating every org's service-disable
+    # flag). Beyond this age, or with no cache at all, requests are DENIED (fail-closed) rather than
+    # assumed enabled. See ServiceStatusGuard.
+    fail-open-grace-seconds: 300
+    connect-timeout-ms: 2000
+    read-timeout-ms: 3000
+  payroll-service:
+    # payroll runs on 8082 (see payroll/src/main/resources/application.yaml). Payroll, not Employee
+    # Service, owns salary data (Section 13) — see PayrollServiceClient's javadoc for why this
+    # points here and for the still-open employeeId UUID-vs-String gap.
+    base-url: ${PAYROLL_SERVICE_BASE_URL:http://localhost:8082}
+    internal-service-token: ${PAYROLL_SERVICE_INTERNAL_TOKEN:dev-internal-token}
+    connect-timeout-ms: 2000
+    read-timeout-ms: 3000
+  idempotency:
+    ttl-hours: 24
+  inventory:
+    large-adjustment-threshold: 100
+  wastage:
+    default-alert-threshold-qty: 50
+  pagination:
+    max-page-size: 200
+
+logging:
+  pattern:
+    console: "%d{ISO8601} %-5level [org=%X{organizationId}] [req=%X{requestId}] [corr=%X{correlationId}] %logger{36} - %msg%n"
