@@ -1,0 +1,18 @@
+# Repo-wide safety net for all services (employees, payroll, eureka-server, inventory-service,
+# and any future one) — each service also carries its own Spring-Initializr .gitignore, this just
+# makes sure nothing build-related slips in if a new service is added without one.
+
+# Maven/Gradle build output, wherever it lives
+**/target/
+**/build/
+!**/src/main/**/target/
+!**/src/test/**/target/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+# Stray IntelliJ compiler-output directory (not target/, IntelliJ's own default output root)
+out/
+
+# OS noise
+.DS_Store
+Thumbs.db

@@ -447,47 +447,18 @@
 			]
 		},
 		{
-			"name": "5. Internal Webhook Testing",
+			"name": "5. Internal Endpoints",
+			"description": "The old 'Simulate Employee Created/Deactivated Webhook' requests are gone — employees→payroll sync now flows through Kafka (employee.events topic, outbox pattern), not an HTTP webhook, so /internal/v1/events/* no longer exists on payroll. To test that sync, create/update/deactivate an employee via '1. Employee Management' and check payroll's employee_ref table directly. This folder now covers the internal endpoints that still exist.",
 			"item": [
 				{
-					"name": "Simulate Employee Created Webhook",
+					"name": "Get Employee Labor Rate",
 					"request": {
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"employeeId\": \"EMP-9001\",\n  \"firstName\": \"Demo\",\n  \"lastName\": \"User\",\n  \"department\": \"ENGINEERING\",\n  \"designation\": \"SOFTWARE_ENGINEER\",\n  \"workLocation\": \"BANGALORE\",\n  \"joiningDate\": \"2024-03-01\",\n  \"panNumber\": \"ABCDE1234F\",\n  \"pfNumber\": \"KA/BLR/0012345/000/0007890\",\n  \"pfUan\": \"100987654321\",\n  \"bankAccountNumber\": \"987654321000\",\n  \"bankName\": \"National Bank\",\n  \"ifscCode\": \"NATB0001234\"\n}"
-						},
+						"method": "GET",
+						"header": [],
 						"url": {
-							"raw": "{{payroll_url}}/internal/v1/events/employee-created",
+							"raw": "{{payroll_url}}/internal/v1/employees/{{employeeId}}/labor-rate",
 							"host": ["{{payroll_url}}"],
-							"path": ["internal", "v1", "events", "employee-created"]
-						}
-					}
-				},
-				{
-					"name": "Simulate Employee Deactivated Webhook",
-					"request": {
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"employeeId\": \"EMP-9001\",\n  \"deactivationDate\": \"2026-08-15\"\n}"
-						},
-						"url": {
-							"raw": "{{payroll_url}}/internal/v1/events/employee-deactivated",
-							"host": ["{{payroll_url}}"],
-							"path": ["internal", "v1", "events", "employee-deactivated"]
+							"path": ["internal", "v1", "employees", "{{employeeId}}", "labor-rate"]
 						}
 					}
 				}
