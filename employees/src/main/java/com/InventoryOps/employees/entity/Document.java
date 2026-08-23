@@ -1,6 +1,8 @@
 package com.InventoryOps.employees.entity;
 
 import jakarta.persistence.*;
+
+import java.util.UUID;
 import lombok.*;
 import java.time.LocalDateTime;
 
@@ -11,6 +13,9 @@ public class Document {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "employee_id", nullable = false)

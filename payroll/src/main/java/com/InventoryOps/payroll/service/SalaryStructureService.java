@@ -10,6 +10,8 @@ import com.InventoryOps.payroll.entity.SalaryStructure;
 import com.InventoryOps.payroll.exception.ResourceNotFoundException;
 import com.InventoryOps.payroll.repository.EmployeeRefRepository;
 import com.InventoryOps.payroll.repository.SalaryStructureRepository;
+import com.InventoryOps.payroll.security.RequirePermission;
+import com.InventoryOps.payroll.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -39,8 +43,11 @@ public class SalaryStructureService {
     private int standardHoursPerMonth;
 
     @Transactional
+    @RequirePermission("payroll.calculate")
     public SalaryStructureResponse createStructure(SalaryStructureCreateRequest request) {
-        EmployeeRef ref = employeeRefRepository.findByEmployeeId(request.employeeId())
+        UUID organizationId = TenantContext.getOrganizationId();
+        EmployeeRef ref = employeeRefRepository
+                .findByOrganizationIdAndEmployeeId(organizationId, request.employeeId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Employee not found: " + request.employeeId()));
 
@@ -53,6 +60,7 @@ public class SalaryStructureService {
                 });
 
         SalaryStructure structure = SalaryStructure.builder()
+                .organizationId(organizationId)
                 .employeeRef(ref)
                 .basicSalary(request.basicSalary())
                 .effectiveFrom(request.effectiveFrom())
@@ -79,8 +87,10 @@ public class SalaryStructureService {
         return SalaryStructureResponse.from(saved);
     }
 
+    @RequirePermission("payroll.view")
     public SalaryStructureResponse getActiveStructure(String employeeId) {
-        EmployeeRef ref = employeeRefRepository.findByEmployeeId(employeeId)
+        EmployeeRef ref = employeeRefRepository
+                .findByOrganizationIdAndEmployeeId(TenantContext.getOrganizationId(), employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Employee not found: " + employeeId));
         SalaryStructure structure = salaryStructureRepository.findByEmployeeRefAndActiveTrue(ref)
@@ -90,10 +100,9 @@ public class SalaryStructureService {
     }
 
     @Transactional
+    @RequirePermission("payroll.calculate")
     public SalaryStructureResponse updateStructure(Long structureId, SalaryStructureCreateRequest request) {
-        SalaryStructure structure = salaryStructureRepository.findById(structureId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Salary structure not found: " + structureId));
+        SalaryStructure structure = loadOwnedStructure(structureId);
 
         structure.setBasicSalary(request.basicSalary());
         structure.setEffectiveFrom(request.effectiveFrom());
@@ -128,7 +137,7 @@ public class SalaryStructureService {
      * unsalaried employee — the caller (inventory-service) already treats that as "snapshot zero."
      */
     public EmployeeLaborRateResponse getCurrentLaborRate(String employeeId) {
-        return employeeRefRepository.findByEmployeeId(employeeId)
+        return resolveEmployeeForInternalLookup(employeeId)
                 .flatMap(ref -> salaryStructureRepository.findByEmployeeRefAndActiveTrue(ref)
                         .map(structure -> new EmployeeLaborRateResponse(
                                 employeeId,
@@ -140,12 +149,43 @@ public class SalaryStructureService {
     }
 
     @Transactional
+    @RequirePermission("payroll.calculate")
     public void deactivateStructure(Long structureId) {
-        SalaryStructure structure = salaryStructureRepository.findById(structureId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Salary structure not found: " + structureId));
+        SalaryStructure structure = loadOwnedStructure(structureId);
         structure.setActive(false);
         salaryStructureRepository.save(structure);
         log.info("Deactivated salary structure {}", structureId);
+    }
+
+    /**
+     * Loads a salary structure and refuses it if it belongs to another organization. A structure id
+     * is a plain sequential number, so without this check any tenant could edit any other tenant's
+     * salaries by guessing an id.
+     */
+    private SalaryStructure loadOwnedStructure(Long structureId) {
+        UUID organizationId = TenantContext.getOrganizationId();
+        SalaryStructure structure = salaryStructureRepository.findById(structureId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Salary structure not found: " + structureId));
+        if (structure.getOrganizationId() != null && !structure.getOrganizationId().equals(organizationId)) {
+            // 404 rather than 403: confirming the id exists would itself leak information.
+            throw new ResourceNotFoundException("Salary structure not found: " + structureId);
+        }
+        return structure;
+    }
+
+    /**
+     * Employee lookup for the internal labor-rate endpoint, which inventory-service calls without
+     * tenant headers today. Scoped when a tenant context is present, unscoped when it is not — the
+     * narrow, documented exception described on {@code TenantFilter.OPTIONAL_TENANT_PATHS}.
+     */
+    private Optional<EmployeeRef> resolveEmployeeForInternalLookup(String employeeId) {
+        UUID organizationId = TenantContext.getOrganizationIdOrNull();
+        if (organizationId != null) {
+            return employeeRefRepository.findByOrganizationIdAndEmployeeId(organizationId, employeeId);
+        }
+        log.debug("Labor-rate lookup for {} arrived without tenant headers; falling back to unscoped lookup",
+                employeeId);
+        return employeeRefRepository.findFirstByEmployeeIdOrderByIdAsc(employeeId);
     }
 }

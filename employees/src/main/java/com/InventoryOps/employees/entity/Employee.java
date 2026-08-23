@@ -2,6 +2,8 @@ package com.InventoryOps.employees.entity;
 
 import com.InventoryOps.employees.enums.*;
 import jakarta.persistence.*;
+
+import java.util.UUID;
 import lombok.*;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
@@ -11,7 +13,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "employees")
+@Table(name = "employees", uniqueConstraints = {
+        @UniqueConstraint(name = "uq_employee_org_employee_id", columnNames = {"organization_id", "employee_id"}),
+        @UniqueConstraint(name = "uq_employee_org_aadhar", columnNames = {"organization_id", "aadhar_number"})
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -23,7 +28,10 @@ public class Employee {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(unique = true, nullable = false, length = 20)
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
+    @Column(nullable = false, length = 20)
     private String employeeId;
 
     @Column(nullable = false, length = 100)
@@ -59,7 +67,7 @@ public class Employee {
     @Column(nullable = false)
     private LocalDate joiningDate;
 
-    @Column(nullable = false, unique = true, length = 20)
+    @Column(nullable = false, length = 20)
     private String aadharNumber;
 
     @Column(length = 20)

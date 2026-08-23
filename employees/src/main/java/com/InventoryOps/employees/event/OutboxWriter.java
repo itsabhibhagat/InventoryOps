@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Writes an event to the local outbox table, in the SAME transaction as the business write it
@@ -23,10 +24,12 @@ public class OutboxWriter {
         this.objectMapper = objectMapper;
     }
 
-    public void append(String aggregateType, String aggregateId, String eventType, Map<String, Object> payload) {
-        EventEnvelope envelope = EventEnvelope.of(eventType, 1, aggregateId, payload);
+    public void append(UUID organizationId, String aggregateType, String aggregateId,
+                       String eventType, Map<String, Object> payload) {
+        EventEnvelope envelope = EventEnvelope.of(eventType, 1, organizationId, aggregateId, payload);
 
         OutboxEvent event = new OutboxEvent();
+        event.setOrganizationId(organizationId);
         event.setAggregateType(aggregateType);
         event.setAggregateId(aggregateId);
         event.setEventType(eventType);

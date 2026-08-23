@@ -5,6 +5,9 @@ import com.InventoryOps.payroll.entity.*;
 import com.InventoryOps.payroll.enums.*;
 import com.InventoryOps.payroll.exception.*;
 import com.InventoryOps.payroll.repository.*;
+import com.InventoryOps.payroll.event.OutboxWriter;
+import com.InventoryOps.payroll.security.RequirePermission;
+import com.InventoryOps.payroll.tenant.TenantContext;
 import com.InventoryOps.payroll.util.NumberToWordsUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,7 +23,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -33,11 +38,15 @@ public class PayrollServiceImpl implements PayrollService {
     private final EmployeeRefRepository employeeRefRepository;
     private final SalaryStructureRepository salaryStructureRepository;
     private final EmployeeServiceClient employeeServiceClient;
+    private final OutboxWriter outboxWriter;
 
     @Override
     @Transactional
+    @RequirePermission("payroll.calculate")
     public PayrollPeriodResponse createPayrollPeriod(PayrollPeriodCreateRequest request) {
-        payrollPeriodRepository.findByPeriodMonthAndPeriodYear(request.month(), request.year())
+        UUID organizationId = TenantContext.getOrganizationId();
+        payrollPeriodRepository
+                .findByOrganizationIdAndPeriodMonthAndPeriodYear(organizationId, request.month(), request.year())
                 .ifPresent(existing -> {
                     throw new PayrollProcessingException(
                             "Payroll period already exists for " + request.month() + "/" + request.year());
@@ -45,6 +54,7 @@ public class PayrollServiceImpl implements PayrollService {
 
         YearMonth ym = YearMonth.of(request.year(), request.month());
         PayrollPeriod period = PayrollPeriod.builder()
+                .organizationId(organizationId)
                 .periodMonth(request.month())
                 .periodYear(request.year())
                 .startDate(ym.atDay(1))
@@ -59,14 +69,19 @@ public class PayrollServiceImpl implements PayrollService {
 
     @Override
     @Transactional
+    @RequirePermission("payroll.calculate")
     public PayslipResponse generateEmployeePayroll(
             String employeeId, int month, int year, Integer effectiveWorkDays, Integer lopDays) {
-        
+
+        UUID organizationId = TenantContext.getOrganizationId();
+
         // 1. Get or create payroll period
-        PayrollPeriod period = payrollPeriodRepository.findByPeriodMonthAndPeriodYear(month, year)
+        PayrollPeriod period = payrollPeriodRepository
+                .findByOrganizationIdAndPeriodMonthAndPeriodYear(organizationId, month, year)
                 .orElseGet(() -> {
                     YearMonth ym = YearMonth.of(year, month);
                     PayrollPeriod newPeriod = PayrollPeriod.builder()
+                            .organizationId(organizationId)
                             .periodMonth(month)
                             .periodYear(year)
                             .startDate(ym.atDay(1))
@@ -77,8 +92,9 @@ public class PayrollServiceImpl implements PayrollService {
                 });
 
         // 2. Get EmployeeRef (sync from Employee service if missing locally)
-        EmployeeRef empRef = employeeRefRepository.findByEmployeeId(employeeId)
-                .orElseGet(() -> syncEmployeeFromService(employeeId));
+        EmployeeRef empRef = employeeRefRepository
+                .findByOrganizationIdAndEmployeeId(organizationId, employeeId)
+                .orElseGet(() -> syncEmployeeFromService(organizationId, employeeId));
 
         if (empRef.getStatus() == EmployeeRefStatus.TERMINATED) {
             throw new PayrollProcessingException("Cannot generate payroll for terminated employee: " + employeeId);
@@ -92,6 +108,7 @@ public class PayrollServiceImpl implements PayrollService {
         // 4. Check for existing payslip in this period
         Payslip payslip = payslipRepository.findByPayrollPeriodAndEmployeeRef(period, empRef)
                 .orElseGet(() -> Payslip.builder()
+                        .organizationId(organizationId)
                         .payrollPeriod(period)
                         .employeeRef(empRef)
                         .build());
@@ -111,8 +128,10 @@ public class PayrollServiceImpl implements PayrollService {
 
     @Override
     @Transactional
+    @RequirePermission("payroll.calculate")
     public PayrollSummaryResponse calculatePayroll(Long periodId) {
-        PayrollPeriod period = payrollPeriodRepository.findById(periodId)
+        UUID organizationId = TenantContext.getOrganizationId();
+        PayrollPeriod period = payrollPeriodRepository.findByOrganizationIdAndId(organizationId, periodId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payroll period not found: " + periodId));
 
         if (period.getStatus() != PayrollStatus.DRAFT && period.getStatus() != PayrollStatus.IN_PROGRESS) {
@@ -124,7 +143,8 @@ public class PayrollServiceImpl implements PayrollService {
         payrollPeriodRepository.save(period);
 
         // Get all ACTIVE employees
-        List<EmployeeRef> activeEmployees = employeeRefRepository.findByStatus(EmployeeRefStatus.ACTIVE);
+        List<EmployeeRef> activeEmployees =
+                employeeRefRepository.findByOrganizationIdAndStatus(organizationId, EmployeeRefStatus.ACTIVE);
 
         BigDecimal totalGross = BigDecimal.ZERO;
         BigDecimal totalDeductions = BigDecimal.ZERO;
@@ -149,6 +169,7 @@ public class PayrollServiceImpl implements PayrollService {
 
             SalaryStructure structure = structureOpt.get();
             Payslip payslip = existingOpt.orElseGet(() -> Payslip.builder()
+                    .organizationId(organizationId)
                     .payrollPeriod(period)
                     .employeeRef(empRef)
                     .build());
@@ -164,6 +185,17 @@ public class PayrollServiceImpl implements PayrollService {
 
         period.setStatus(PayrollStatus.CALCULATED);
         payrollPeriodRepository.save(period);
+
+        // payroll.events (Section 16). Written to the outbox inside this same transaction, so the
+        // event and the CALCULATED status can never disagree.
+        Map<String, Object> calculatedPayload = new HashMap<>();
+        calculatedPayload.put("payrollPeriodId", period.getId());
+        calculatedPayload.put("periodMonth", period.getPeriodMonth());
+        calculatedPayload.put("periodYear", period.getPeriodYear());
+        calculatedPayload.put("employeeCount", processedCount);
+        calculatedPayload.put("totalNetPay", totalNet);
+        outboxWriter.append(organizationId, "PayrollPeriod", String.valueOf(period.getId()),
+                "PayrollCalculated", calculatedPayload);
 
         log.info("Calculated payroll for period {}/{}: {} employees processed",
                 period.getPeriodMonth(), period.getPeriodYear(), processedCount);
@@ -277,7 +309,7 @@ public class PayrollServiceImpl implements PayrollService {
         payslip.setGeneratedAt(LocalDateTime.now());
     }
 
-    private EmployeeRef syncEmployeeFromService(String employeeId) {
+    private EmployeeRef syncEmployeeFromService(UUID organizationId, String employeeId) {
         log.info("Fetching employee info from Employee Service for: {}", employeeId);
         try {
             Map<String, Object> data = employeeServiceClient.getEmployeeInternal(employeeId);
@@ -286,6 +318,7 @@ public class PayrollServiceImpl implements PayrollService {
             }
 
             EmployeeRef ref = EmployeeRef.builder()
+                    .organizationId(organizationId)
                     .employeeId(employeeId)
                     .firstName((String) data.get("firstName"))
                     .lastName((String) data.get("lastName"))
@@ -311,8 +344,10 @@ public class PayrollServiceImpl implements PayrollService {
 
     @Override
     @Transactional
+    @RequirePermission("payroll.approve")
     public PayrollPeriodResponse approvePayroll(Long periodId) {
-        PayrollPeriod period = payrollPeriodRepository.findById(periodId)
+        UUID organizationId = TenantContext.getOrganizationId();
+        PayrollPeriod period = payrollPeriodRepository.findByOrganizationIdAndId(organizationId, periodId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payroll period not found: " + periodId));
 
         if (period.getStatus() != PayrollStatus.CALCULATED) {
@@ -322,14 +357,25 @@ public class PayrollServiceImpl implements PayrollService {
 
         period.setStatus(PayrollStatus.APPROVED);
         PayrollPeriod saved = payrollPeriodRepository.save(period);
+
+        Map<String, Object> approvedPayload = new HashMap<>();
+        approvedPayload.put("payrollPeriodId", period.getId());
+        approvedPayload.put("periodMonth", period.getPeriodMonth());
+        approvedPayload.put("periodYear", period.getPeriodYear());
+        approvedPayload.put("approvedBy", TenantContext.getUserId());
+        outboxWriter.append(organizationId, "PayrollPeriod", String.valueOf(period.getId()),
+                "PayrollApproved", approvedPayload);
+
         log.info("Approved payroll for period {}/{}", period.getPeriodMonth(), period.getPeriodYear());
         return PayrollPeriodResponse.from(saved);
     }
 
     @Override
     @Transactional
+    @RequirePermission("payroll.process")
     public PayrollPeriodResponse processPayroll(Long periodId) {
-        PayrollPeriod period = payrollPeriodRepository.findById(periodId)
+        UUID organizationId = TenantContext.getOrganizationId();
+        PayrollPeriod period = payrollPeriodRepository.findByOrganizationIdAndId(organizationId, periodId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payroll period not found: " + periodId));
 
         if (period.getStatus() != PayrollStatus.APPROVED) {
@@ -346,35 +392,57 @@ public class PayrollServiceImpl implements PayrollService {
         payslipRepository.saveAll(payslips);
 
         PayrollPeriod saved = payrollPeriodRepository.save(period);
-        log.info("Processed payroll for period {}/{}", period.getPeriodMonth(), period.getPeriodYear());
+
+        Map<String, Object> processedPayload = new HashMap<>();
+        processedPayload.put("payrollPeriodId", period.getId());
+        processedPayload.put("periodMonth", period.getPeriodMonth());
+        processedPayload.put("periodYear", period.getPeriodYear());
+        processedPayload.put("payslipCount", payslips.size());
+        outboxWriter.append(organizationId, "PayrollPeriod", String.valueOf(period.getId()),
+                "PayrollProcessed", processedPayload);
+
+        // Note: PROCESSED means "calculated, approved and locked" — it does not mean anyone has been
+        // paid. Disbursement is the separate, separately-authorised step in
+        // PayrollDisbursementService, so that releasing money is never an accidental side effect of
+        // finalising a calculation.
+        log.info("Processed payroll for period {}/{} — {} payslips locked, awaiting disbursement",
+                period.getPeriodMonth(), period.getPeriodYear(), payslips.size());
         return PayrollPeriodResponse.from(saved);
     }
 
     @Override
+    @RequirePermission("payroll.view")
     public PayrollPeriodResponse getPayrollPeriod(Long periodId) {
-        PayrollPeriod period = payrollPeriodRepository.findById(periodId)
+        PayrollPeriod period = payrollPeriodRepository
+                .findByOrganizationIdAndId(TenantContext.getOrganizationId(), periodId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payroll period not found: " + periodId));
         return PayrollPeriodResponse.from(period);
     }
 
     @Override
+    @RequirePermission("payroll.view")
     public PayslipResponse getPayslip(Long payslipId) {
-        Payslip payslip = payslipRepository.findById(payslipId)
+        Payslip payslip = payslipRepository
+                .findByOrganizationIdAndId(TenantContext.getOrganizationId(), payslipId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payslip not found: " + payslipId));
         return PayslipResponse.from(payslip);
     }
 
     @Override
+    @RequirePermission("payroll.view")
     public List<PayslipResponse> getPayslipsByEmployee(String employeeId) {
-        EmployeeRef ref = employeeRefRepository.findByEmployeeId(employeeId)
+        EmployeeRef ref = employeeRefRepository
+                .findByOrganizationIdAndEmployeeId(TenantContext.getOrganizationId(), employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found: " + employeeId));
         return payslipRepository.findByEmployeeRef(ref).stream()
                 .map(PayslipResponse::from).toList();
     }
 
     @Override
+    @RequirePermission("payroll.view")
     public String generatePayslipHtml(Long payslipId) {
-        Payslip payslip = payslipRepository.findById(payslipId)
+        Payslip payslip = payslipRepository
+                .findByOrganizationIdAndId(TenantContext.getOrganizationId(), payslipId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payslip not found: " + payslipId));
 
         String monthName = YearMonth.of(payslip.getPayrollPeriod().getPeriodYear(),

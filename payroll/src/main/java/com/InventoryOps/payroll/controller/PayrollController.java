@@ -1,6 +1,7 @@
 package com.InventoryOps.payroll.controller;
 
 import com.InventoryOps.payroll.dto.*;
+import com.InventoryOps.payroll.service.PayrollDisbursementService;
 import com.InventoryOps.payroll.service.PayrollService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -23,6 +24,7 @@ import java.util.List;
 public class PayrollController {
 
     private final PayrollService payrollService;
+    private final PayrollDisbursementService payrollDisbursementService;
 
     // --- Individual Employee Payroll Endpoints ---
 
@@ -73,6 +75,35 @@ public class PayrollController {
     public ResponseEntity<List<PayslipResponse>> getEmployeePayslips(
             @Parameter(description = "Employee ID, e.g. EMP-1001") @PathVariable String employeeId) {
         return ResponseEntity.ok(payrollService.getPayslipsByEmployee(employeeId));
+    }
+
+    // --- Disbursement Endpoints ---
+
+    @PostMapping("/periods/{id}/disburse")
+    @Operation(summary = "Disburse salaries for a processed payroll period",
+            description = "Sends every unpaid payslip in the period to Payment Service as one salary "
+                    + "batch, paying each employee directly into their bank account. Idempotent: "
+                    + "re-running returns the existing batch rather than paying twice, and payslips "
+                    + "already PAID are skipped. Payslips move to INITIATED here and only to PAID "
+                    + "when the bank confirms via payment.events.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Disbursement submitted (see per-payslip results)"),
+            @ApiResponse(responseCode = "403", description = "Payroll service disabled for this organization"),
+            @ApiResponse(responseCode = "404", description = "Payroll period not found"),
+            @ApiResponse(responseCode = "422", description = "Period is not PROCESSED yet")
+    })
+    public ResponseEntity<DisbursementResponse> disburse(
+            @Parameter(description = "Payroll period ID") @PathVariable Long id) {
+        return ResponseEntity.ok(payrollDisbursementService.disburse(id));
+    }
+
+    @GetMapping("/periods/{id}/payment-status")
+    @Operation(summary = "Payment status of every payslip in a period",
+            description = "Shows who has actually been paid, who is still in flight, and who failed "
+                    + "with a reason — the view Finance needs after a salary run.")
+    public ResponseEntity<DisbursementResponse> getDisbursementStatus(
+            @Parameter(description = "Payroll period ID") @PathVariable Long id) {
+        return ResponseEntity.ok(payrollDisbursementService.getDisbursementStatus(id));
     }
 
     // --- Period Batch Run Endpoints ---

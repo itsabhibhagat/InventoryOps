@@ -1,6 +1,7 @@
 package com.InventoryOps.payroll.controller;
 
 import com.InventoryOps.payroll.dto.*;
+import com.InventoryOps.payroll.service.PayrollDisbursementService;
 import com.InventoryOps.payroll.service.PayrollService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -35,6 +36,9 @@ class PayrollControllerTest {
 
     @MockitoBean
     private PayrollService payrollService;
+
+    @MockitoBean
+    private PayrollDisbursementService payrollDisbursementService;
 
     @BeforeEach
     void setUp() {

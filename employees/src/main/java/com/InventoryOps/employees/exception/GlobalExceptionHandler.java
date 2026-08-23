@@ -28,6 +28,23 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
     }
 
+    @ExceptionHandler(ServiceDisabledException.class)
+    public ResponseEntity<ErrorResponse> handleServiceDisabled(ServiceDisabledException ex, HttpServletRequest request) {
+        // Section 6 step 4 / Section 7: the frontend keys off this exact code.
+        ErrorResponse error = new ErrorResponse(
+                LocalDateTime.now(), HttpStatus.FORBIDDEN.value(), "SERVICE_DISABLED",
+                ex.getMessage(), request.getRequestURI());
+        return new ResponseEntity<>(error, HttpStatus.FORBIDDEN);
+    }
+
+    @ExceptionHandler(ForbiddenPermissionException.class)
+    public ResponseEntity<ErrorResponse> handleForbidden(ForbiddenPermissionException ex, HttpServletRequest request) {
+        ErrorResponse error = new ErrorResponse(
+                LocalDateTime.now(), HttpStatus.FORBIDDEN.value(), "FORBIDDEN",
+                ex.getMessage(), request.getRequestURI());
+        return new ResponseEntity<>(error, HttpStatus.FORBIDDEN);
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex, HttpServletRequest request) {
         String message = ex.getBindingResult().getFieldErrors().stream()

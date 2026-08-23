@@ -1,0 +1,12 @@
+# Local development profile: run the payment service without a gateway, an Auth service, or a real
+# payment provider. Never activate this profile in a deployed environment.
+app:
+  auth-service:
+    dev-assume-enabled: true
+  security:
+    enforce-permissions: false
+  tenant:
+    dev-default-org-id: 00000000-0000-0000-0000-000000000001
+  payment:
+    default-provider: SIMULATED
+    simulated-webhook-enabled: true

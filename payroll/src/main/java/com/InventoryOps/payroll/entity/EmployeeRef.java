@@ -5,16 +5,21 @@ import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
-@Table(name = "employee_ref")
+@Table(name = "employee_ref", uniqueConstraints =
+        @UniqueConstraint(name = "uq_employee_ref_org_employee", columnNames = {"organization_id", "employee_id"}))
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class EmployeeRef {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 20)
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
+    @Column(nullable = false, length = 20)
     private String employeeId;
 
     @Column(length = 100)

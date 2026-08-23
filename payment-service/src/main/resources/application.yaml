@@ -1,0 +1,98 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: ${PAYMENT_DB_URL:jdbc:postgresql://localhost:5432/inventoryops_payment}
+    username: ${PAYMENT_DB_USER:postgres}
+    password: ${PAYMENT_DB_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: payment-service-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+app:
+  service-name: PAYMENT
+  kafka:
+    topic:
+      payment-events: payment.events
+    outbox:
+      relay-fixed-delay-ms: 2000
+      batch-size: 100
+      max-attempts: 10
+
+  # Auth Service owns organization_service_config (Section 5). The guard fails CLOSED when Auth is
+  # unreachable and no recent cached answer exists — an Auth outage must not become a window in
+  # which a disabled organization can still move money.
+  auth-service:
+    base-url: ${AUTH_SERVICE_URL:http://localhost:8080}
+    internal-service-token: ${AUTH_INTERNAL_TOKEN:}
+    service-config-cache-ttl-seconds: 30
+    fail-open-grace-seconds: 300
+    dev-assume-enabled: ${AUTH_DEV_ASSUME_ENABLED:false}
+
+  security:
+    # Turn off only until the gateway is in place and actually forwards X-Permissions.
+    enforce-permissions: ${ENFORCE_PERMISSIONS:false}
+
+  tenant:
+    # LOCAL DEVELOPMENT ONLY. Attributes header-less requests to this organization so the service is
+    # usable before the API Gateway exists. Leave blank in every deployed environment.
+    dev-default-org-id: ${DEV_DEFAULT_ORG_ID:}
+
+  # Credentials come from the environment / secret store, never from source (Section 24).
+  razorpay:
+    key-id: ${RAZORPAY_KEY_ID:}
+    key-secret: ${RAZORPAY_KEY_SECRET:}
+    webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+    account-number: ${RAZORPAY_ACCOUNT_NUMBER:}
+    base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com/v1}
+    default-payout-mode: ${RAZORPAY_PAYOUT_MODE:NEFT}
+    queue-if-low-balance: true
+    connect-timeout-ms: 5000
+    read-timeout-ms: 20000
+
+  payment:
+    default-currency: INR
+    default-provider: ${PAYMENT_PROVIDER:SIMULATED}
+    simulate-instant-settlement: ${SIMULATE_INSTANT_SETTLEMENT:false}
+    simulated-webhook-enabled: ${SIMULATED_WEBHOOK_ENABLED:false}
+    reconciliation:
+      enabled: true
+      # How long a payout may sit without a provider update before we go and ask.
+      stale-after-minutes: 15
+      fixed-delay-ms: 300000
+      initial-delay-ms: 60000
+
+  idempotency:
+    ttl-hours: 24

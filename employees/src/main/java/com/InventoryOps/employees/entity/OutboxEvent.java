@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Outbox pattern (architecture doc Section 16/19): written in the SAME local transaction as the
@@ -26,6 +27,9 @@ public class OutboxEvent {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    @Column(name = "organization_id", nullable = false)
+    private UUID organizationId;
 
     @Column(nullable = false, length = 50)
     private String aggregateType;

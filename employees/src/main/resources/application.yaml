@@ -5,9 +5,9 @@ spring:
   application:
     name: employee-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/inventoryops_employees
-    username: postgres
-    password: FAmi12@#
+    url: ${EMPLOYEE_DB_URL:jdbc:postgresql://localhost:5432/inventoryops_employees}
+    username: ${EMPLOYEE_DB_USER:postgres}
+    password: ${EMPLOYEE_DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -32,7 +32,7 @@ spring:
 eureka:
   client:
     service-url:
-      defaultZone: http://localhost:8761/eureka/
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
   instance:
     prefer-ip-address: true
 
@@ -44,3 +44,17 @@ app:
       relay-fixed-delay-ms: 2000
       batch-size: 100
       max-attempts: 10
+
+  # --- added with the multi-tenancy retrofit ---
+  service-name: EMPLOYEE
+  auth-service:
+    base-url: ${AUTH_SERVICE_URL:http://localhost:8080}
+    internal-service-token: ${AUTH_INTERNAL_TOKEN:}
+    service-config-cache-ttl-seconds: 30
+    fail-open-grace-seconds: 300
+    dev-assume-enabled: ${AUTH_DEV_ASSUME_ENABLED:false}
+  security:
+    enforce-permissions: ${ENFORCE_PERMISSIONS:false}
+  tenant:
+    # LOCAL DEVELOPMENT ONLY. Leave blank in every deployed environment.
+    dev-default-org-id: ${DEV_DEFAULT_ORG_ID:}

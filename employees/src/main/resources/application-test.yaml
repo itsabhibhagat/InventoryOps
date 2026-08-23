@@ -13,7 +13,27 @@ spring:
         dialect: org.hibernate.dialect.H2Dialect
   flyway:
     enabled: false
+  kafka:
+    bootstrap-servers: localhost:9092
 
 eureka:
   client:
     enabled: false
+
+app:
+  service-name: EMPLOYEE
+  auth-service:
+    base-url: http://localhost:8080
+    internal-service-token: test-token
+    dev-assume-enabled: true
+  security:
+    enforce-permissions: false
+  tenant:
+    dev-default-org-id: 00000000-0000-0000-0000-000000000001
+  kafka:
+    topic:
+      employee-events: employee.events
+    outbox:
+      relay-fixed-delay-ms: 60000
+      batch-size: 100
+      max-attempts: 10

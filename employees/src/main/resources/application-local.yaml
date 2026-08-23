@@ -1,0 +1,8 @@
+# Local development profile: no gateway, no Auth service. Never activate in a deployed environment.
+app:
+  auth-service:
+    dev-assume-enabled: true
+  security:
+    enforce-permissions: false
+  tenant:
+    dev-default-org-id: 00000000-0000-0000-0000-000000000001
