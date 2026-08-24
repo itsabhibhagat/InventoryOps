@@ -7,7 +7,7 @@ spring:
   datasource:
     url: jdbc:postgresql://localhost:5432/inventoryops_employees
     username: postgres
-    password: FAmi12@#
+    password: Vicky09
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:

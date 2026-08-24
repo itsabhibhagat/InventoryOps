@@ -1,0 +1,98 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      # Explicit routes rather than the discovery locator: every business path prefix in this repo
+      # (see each service's @RequestMapping) is deliberate and versioned, so the route table should
+      # be too — not auto-derived from whatever happens to be registered in Eureka.
+      routes:
+        - id: auth-service-public
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/auth/**
+        - id: auth-service-me
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/me/**
+        - id: auth-service-admin
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/v1/admin/**
+        - id: employee-service
+          uri: lb://employee-service
+          predicates:
+            - Path=/api/v1/employees/**
+        - id: payroll-service-payroll
+          uri: lb://payroll-service
+          predicates:
+            - Path=/api/v1/payroll/**
+        - id: payroll-service-salary-structures
+          uri: lb://payroll-service
+          predicates:
+            - Path=/api/v1/salary-structures/**
+        - id: inventory-service
+          uri: lb://inventory-service
+          predicates:
+            - Path=/api/v1/inventory/**
+      # Section 10 — CORS handled centrally at the gateway, not duplicated per downstream service.
+      # Wide open for local dev; tighten allowed-origins before any real deployment.
+      globalcors:
+        cors-configurations:
+          "[/**]":
+            allowedOriginPatterns: "*"
+            allowedMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+            allowedHeaders: "*"
+            allowCredentials: false
+            maxAge: 3600
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+
+logging:
+  pattern:
+    console: "%d{ISO8601} %-5level [req=%X{requestId}] [corr=%X{correlationId}] %logger{36} - %msg%n"
+
+# ---------------------------------------------------------------------------
+# Gateway is the single public entry point (architecture doc Section 10/11). It is the ONLY
+# service allowed to set X-Org-Id/X-User-Id/X-Permissions/X-Roles on a request to a downstream
+# business service — AuthContextGlobalFilter strips any client-supplied copies of those headers
+# before resolving and re-adding trusted ones, so a caller can no longer fabricate them directly
+# against inventory-service (or any other downstream service) the way it could before this
+# service existed.
+# ---------------------------------------------------------------------------
+app:
+  gateway:
+    # Path prefixes that never require a bearer token / identity resolution: signup, login,
+    # refresh, logout, and infra endpoints. Everything else routed above requires Authorization.
+    public-path-prefixes:
+      - /api/v1/auth/
+      - /actuator
+      - /healthz
+      - /readyz
+  auth-service:
+    # Direct base-url, not lb:// — same convention inventory-service already uses for its own
+    # server-to-server call into auth-service. Keeps the identity-resolution call simple and
+    # independent of the load-balanced client used for the routes table above.
+    base-url: ${AUTH_SERVICE_BASE_URL:http://localhost:8084}
+    connect-timeout-ms: 2000
+    read-timeout-ms: 3000

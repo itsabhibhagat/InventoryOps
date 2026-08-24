@@ -1,0 +1,56 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/inventoryops_auth
+    username: postgres
+    password: Vicky09
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+  instance:
+    prefer-ip-address: true
+
+app:
+  jwt:
+    # HS256 shared secret — Phase-1 simplification of Section 8's "signed with rotating keys
+    # (JWKS)". Must be >= 32 bytes for HS256. Override via env var in any shared/real environment —
+    # this default is dev-only and is committed to source control on purpose (see README).
+    secret: ${JWT_SECRET:dev-only-secret-key-please-override-in-real-envs-32bytes+}
+    access-token-ttl-minutes: ${JWT_ACCESS_TTL_MINUTES:15}
+    refresh-token-ttl-days: ${JWT_REFRESH_TTL_DAYS:30}
+  # Validates the Authorization header on /internal/v1/* — same convention every other service in
+  # this repo already uses (see inventory-service's EMPLOYEE_SERVICE_INTERNAL_TOKEN etc.).
+  internal-service-token: ${AUTH_SERVICE_INTERNAL_TOKEN:dev-internal-token}
+  kafka:
+    topic:
+      organization-events: organization.events
+    outbox:
+      relay-fixed-delay-ms: 2000
+      batch-size: 100
+      max-attempts: 10

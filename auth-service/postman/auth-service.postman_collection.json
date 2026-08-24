@@ -1,0 +1,401 @@
+{
+	"info": {
+		"_postman_id": "a1e2c3d4-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+		"name": "Auth Service API",
+		"description": "Standalone collection for auth-service (architecture doc Section 8/5). See ../AUTH_SERVICE_GUIDE.md for full endpoint/role/permission documentation. Requests in '1. Auth Flow' auto-save organizationId/userId/accessToken/refreshToken as collection variables via their Tests scripts, so folders 2-4 just work after running Signup then Login once.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"variable": [
+		{ "key": "auth_url", "value": "http://localhost:8084", "type": "string" },
+		{ "key": "organizationName", "value": "Acme Inc", "type": "string" },
+		{ "key": "ownerEmail", "value": "owner@acme.test", "type": "string" },
+		{ "key": "ownerPassword", "value": "supersecret123", "type": "string" },
+		{ "key": "organizationId", "value": "", "type": "string" },
+		{ "key": "userId", "value": "", "type": "string" },
+		{ "key": "accessToken", "value": "", "type": "string" },
+		{ "key": "refreshToken", "value": "", "type": "string" },
+		{ "key": "service", "value": "PAYROLL", "type": "string" },
+		{ "key": "internalServiceToken", "value": "dev-internal-token", "type": "string" }
+	],
+	"item": [
+		{
+			"name": "1. Auth Flow",
+			"item": [
+				{
+					"name": "Signup (new org + owner)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 201) {",
+									"    const json = pm.response.json();",
+									"    pm.collectionVariables.set('organizationId', json.organizationId);",
+									"    pm.collectionVariables.set('userId', json.userId);",
+									"}",
+									"pm.test('Status is 201', () => pm.response.code === 201);"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"organizationName\": \"{{organizationName}}\",\n  \"ownerEmail\": \"{{ownerEmail}}\",\n  \"ownerPassword\": \"{{ownerPassword}}\"\n}"
+						},
+						"url": {
+							"raw": "{{auth_url}}/api/v1/auth/signup",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "auth", "signup"]
+						}
+					}
+				},
+				{
+					"name": "Signup — duplicate email (expect 409)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 409 EMAIL_ALREADY_REGISTERED', () => {",
+									"    pm.expect(pm.response.code).to.eql(409);",
+									"    pm.expect(pm.response.json().error.code).to.eql('EMAIL_ALREADY_REGISTERED');",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"organizationName\": \"{{organizationName}}\",\n  \"ownerEmail\": \"{{ownerEmail}}\",\n  \"ownerPassword\": \"{{ownerPassword}}\"\n}"
+						},
+						"url": {
+							"raw": "{{auth_url}}/api/v1/auth/signup",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "auth", "signup"]
+						}
+					}
+				},
+				{
+					"name": "Login",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    const json = pm.response.json();",
+									"    pm.collectionVariables.set('accessToken', json.accessToken);",
+									"    pm.collectionVariables.set('refreshToken', json.refreshToken);",
+									"}",
+									"pm.test('Status is 200 and tokens present', () => {",
+									"    pm.expect(pm.response.code).to.eql(200);",
+									"    pm.expect(pm.response.json().accessToken).to.be.a('string');",
+									"    pm.expect(pm.response.json().refreshToken).to.be.a('string');",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{ownerPassword}}\"\n}"
+						},
+						"url": {
+							"raw": "{{auth_url}}/api/v1/auth/login",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "auth", "login"]
+						}
+					}
+				},
+				{
+					"name": "Login — wrong password (expect 401)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 401', () => pm.expect(pm.response.code).to.eql(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"definitely-wrong\"\n}"
+						},
+						"url": {
+							"raw": "{{auth_url}}/api/v1/auth/login",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "auth", "login"]
+						}
+					}
+				},
+				{
+					"name": "Refresh (rotates the token pair)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    const json = pm.response.json();",
+									"    pm.collectionVariables.set('accessToken', json.accessToken);",
+									"    pm.collectionVariables.set('refreshToken', json.refreshToken);",
+									"}",
+									"pm.test('Status is 200', () => pm.response.code === 200);"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+						},
+						"url": {
+							"raw": "{{auth_url}}/api/v1/auth/refresh",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "auth", "refresh"]
+						}
+					}
+				},
+				{
+					"name": "Logout",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+						},
+						"url": {
+							"raw": "{{auth_url}}/api/v1/auth/logout",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "auth", "logout"]
+						}
+					}
+				},
+				{
+					"name": "Refresh with revoked/reused token (expect 401)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 401 — single-use rotation / logout revocation', () => pm.expect(pm.response.code).to.eql(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+						},
+						"url": {
+							"raw": "{{auth_url}}/api/v1/auth/refresh",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "auth", "refresh"]
+						},
+						"description": "Run this right after Logout (or after Refresh has already rotated this token once) — the token used here is already revoked, so this must 401. Note: this also invalidates the 'Refresh' request above for subsequent runs until you Login again."
+					}
+				}
+			]
+		},
+		{
+			"name": "2. Me (requires accessToken)",
+			"item": [
+				{
+					"name": "Get Me",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+						"url": {
+							"raw": "{{auth_url}}/api/v1/me",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "me"]
+						}
+					}
+				},
+				{
+					"name": "Get My Services",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+						"url": {
+							"raw": "{{auth_url}}/api/v1/me/services",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "me", "services"]
+						}
+					}
+				},
+				{
+					"name": "Get My Permissions",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+						"url": {
+							"raw": "{{auth_url}}/api/v1/me/permissions",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "me", "permissions"]
+						}
+					}
+				},
+				{
+					"name": "Get Me — no token (expect 401)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 401', () => pm.expect(pm.response.code).to.eql(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{auth_url}}/api/v1/me",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "me"]
+						}
+					}
+				},
+				{
+					"name": "Get Me — garbage token (expect 401)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 401', () => pm.expect(pm.response.code).to.eql(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer not-a-real-jwt" }],
+						"url": {
+							"raw": "{{auth_url}}/api/v1/me",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "me"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "3. Admin — Service Enable/Disable (requires org.admin.manage_services)",
+			"item": [
+				{
+					"name": "Disable Service",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+						"url": {
+							"raw": "{{auth_url}}/api/v1/admin/services/{{service}}/disable",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "admin", "services", "{{service}}", "disable"]
+						}
+					}
+				},
+				{
+					"name": "Enable Service",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+						"url": {
+							"raw": "{{auth_url}}/api/v1/admin/services/{{service}}/enable",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "admin", "services", "{{service}}", "enable"]
+						}
+					}
+				},
+				{
+					"name": "Disable — unknown service name (expect 422)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 422 VALIDATION_ERROR', () => {",
+									"    pm.expect(pm.response.code).to.eql(422);",
+									"    pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR');",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+						"url": {
+							"raw": "{{auth_url}}/api/v1/admin/services/NOT_A_REAL_SERVICE/disable",
+							"host": ["{{auth_url}}"],
+							"path": ["api", "v1", "admin", "services", "NOT_A_REAL_SERVICE", "disable"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "4. Internal (service-to-service, requires internal-service-token)",
+			"item": [
+				{
+					"name": "Get Organization Service Config",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer {{internalServiceToken}}" }],
+						"url": {
+							"raw": "{{auth_url}}/internal/v1/organizations/{{organizationId}}/service-config",
+							"host": ["{{auth_url}}"],
+							"path": ["internal", "v1", "organizations", "{{organizationId}}", "service-config"]
+						},
+						"description": "This is the exact contract inventory-service's AuthServiceClient/ServiceConfigResponse expects — see AUTH_SERVICE_GUIDE.md Section 2.9."
+					}
+				},
+				{
+					"name": "Get Organization Service Config — wrong credential (expect 401)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status is 401', () => pm.expect(pm.response.code).to.eql(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Authorization", "value": "Bearer wrong-internal-token" }],
+						"url": {
+							"raw": "{{auth_url}}/internal/v1/organizations/{{organizationId}}/service-config",
+							"host": ["{{auth_url}}"],
+							"path": ["internal", "v1", "organizations", "{{organizationId}}", "service-config"]
+						}
+					}
+				}
+			]
+		}
+	]
+}

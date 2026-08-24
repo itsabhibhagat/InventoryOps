@@ -104,7 +104,8 @@ app:
       # instead of being retried forever — see OutboxRelayScheduler.
       max-attempts: 10
   auth-service:
-    base-url: ${AUTH_SERVICE_BASE_URL:http://auth-service:8081}
+    # auth-service now exists (see /auth-service) and runs on 8084.
+    base-url: ${AUTH_SERVICE_BASE_URL:http://localhost:8084}
     internal-service-token: ${AUTH_SERVICE_INTERNAL_TOKEN:dev-internal-token}
     service-config-cache-ttl-seconds: 30
     # If Auth is unreachable, a cached value up to this old is still trusted (bounded fail-open —

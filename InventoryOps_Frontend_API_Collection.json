@@ -1,0 +1,1173 @@
+{
+	"info": {
+		"_postman_id": "f7a1e2d0-4c3b-4a1e-9c2d-frontendapi001",
+		"name": "InventoryOps - Frontend API Collection",
+		"description": "Everything a frontend needs, in ONE collection, routed entirely through the API Gateway (:8080) — never a direct service port. Auth flow (signup/login/refresh/logout/me), Employees, Payroll (salary structures, individual payslips, batch period workflow), and the full Inventory API (categories, units, locations, products, suppliers, stock, stock movements, wastage, purchase orders, activities/cost).\n\nHow to use:\n1. Run '0. Auth' -> 'Signup' once (or skip if an org already exists), then 'Login'. Login's Tests script auto-saves accessToken/refreshToken as collection variables.\n2. Every other folder inherits that bearer token automatically (collection-level Auth) — you never need to paste it into headers yourself.\n3. Requests that create something (Create Employee, Create Category, Create Product, ...) auto-save the returned id as a collection variable (employeeId, categoryId, productId, ...) via their Tests script, so later requests in the same folder just work.\n4. Internal-only endpoints (/internal/v1/**, service-to-service credentials, not user auth) are deliberately NOT in this collection — a frontend should never call those directly; see the root InventoryOps_Postman_Collection.json's '5. Internal Endpoints' folder if you need to exercise them for debugging.\n\nPrerequisites: eureka-server, auth-service, employee-service, payroll-service, inventory-service, and api-gateway all running (gateway last). See api-gateway/API_GATEWAY_GUIDE.md and auth-service/AUTH_SERVICE_GUIDE.md for what each route needs.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"auth": {
+		"type": "bearer",
+		"bearer": [
+			{ "key": "token", "value": "{{accessToken}}", "type": "string" }
+		]
+	},
+	"variable": [
+		{ "key": "gateway_url", "value": "http://localhost:8080", "type": "string" },
+		{ "key": "accessToken", "value": "", "type": "string" },
+		{ "key": "refreshToken", "value": "", "type": "string" },
+		{ "key": "employeeId", "value": "", "type": "string" },
+		{ "key": "periodId", "value": "", "type": "string" },
+		{ "key": "payslipId", "value": "", "type": "string" },
+		{ "key": "categoryId", "value": "", "type": "string" },
+		{ "key": "unitId", "value": "", "type": "string" },
+		{ "key": "warehouseLocationId", "value": "", "type": "string" },
+		{ "key": "outletLocationId", "value": "", "type": "string" },
+		{ "key": "productId", "value": "", "type": "string" },
+		{ "key": "supplierId", "value": "", "type": "string" },
+		{ "key": "purchaseOrderId", "value": "", "type": "string" },
+		{ "key": "purchaseOrderItemId", "value": "", "type": "string" },
+		{ "key": "activityId", "value": "", "type": "string" }
+	],
+	"item": [
+		{
+			"name": "0. Auth",
+			"description": "Signup/Login/Refresh/Logout are public (no token needed) — they override the collection-level bearer auth with 'noauth'. Everything else here needs a token, which Login/Refresh save automatically.",
+			"item": [
+				{
+					"name": "Signup (new org + owner)",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"organizationName\": \"Acme Inc\",\n  \"ownerEmail\": \"owner@acme.test\",\n  \"ownerPassword\": \"supersecret123\"\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/auth/signup",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "auth", "signup"]
+						},
+						"description": "Creates an Organization + first User (Owner role, all permissions) + all 5 services enabled by default. 409 EMAIL_ALREADY_REGISTERED if you re-run with the same email — change ownerEmail for a second org."
+					}
+				},
+				{
+					"name": "Login",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    const json = pm.response.json();",
+									"    pm.collectionVariables.set('accessToken', json.accessToken);",
+									"    pm.collectionVariables.set('refreshToken', json.refreshToken);",
+									"    console.log('Saved accessToken/refreshToken');",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"email\": \"owner@acme.test\",\n  \"password\": \"supersecret123\"\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/auth/login",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "auth", "login"]
+						},
+						"description": "Every other folder in this collection uses the accessToken this saves — run this before anything else."
+					}
+				},
+				{
+					"name": "Refresh",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 200) {",
+									"    const json = pm.response.json();",
+									"    pm.collectionVariables.set('accessToken', json.accessToken);",
+									"    pm.collectionVariables.set('refreshToken', json.refreshToken);",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/auth/refresh",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "auth", "refresh"]
+						},
+						"description": "The old refresh token is revoked (single-use rotation) as part of this call — the response's new refreshToken is the only one that still works afterward."
+					}
+				},
+				{
+					"name": "Logout",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/auth/logout",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "auth", "logout"]
+						}
+					}
+				},
+				{
+					"name": "Get My Profile",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/me",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "me"]
+						}
+					}
+				},
+				{
+					"name": "Get My Enabled Services",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/me/services",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "me", "services"]
+						},
+						"description": "The friendly nav-driving shape a frontend should read to decide which sections to show: { inventory, employeeManagement, payroll, payment, audit }."
+					}
+				},
+				{
+					"name": "Get My Permissions",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/me/permissions",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "me", "permissions"]
+						},
+						"description": "Use this to drive show/hide of buttons and menu items in the UI (e.g. only show 'Approve Payroll' if the list contains payroll.approve)."
+					}
+				},
+				{
+					"name": "Admin: Enable Service",
+					"request": {
+						"method": "POST",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/admin/services/PAYROLL/enable",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "admin", "services", "PAYROLL", "enable"]
+						},
+						"description": "{service} is one of INVENTORY | EMPLOYEE | PAYROLL | PAYMENT | AUDIT. Requires org.admin.manage_services (Owner/Company Admin have it)."
+					}
+				},
+				{
+					"name": "Admin: Disable Service",
+					"request": {
+						"method": "POST",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/admin/services/PAYROLL/disable",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "admin", "services", "PAYROLL", "disable"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "1. Employees",
+			"item": [
+				{
+					"name": "Create Employee",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.employeeId) {",
+									"    pm.collectionVariables.set('employeeId', jsonData.employeeId);",
+									"    console.log('Saved employeeId:', jsonData.employeeId);",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"firstName\": \"Alex\",\n  \"middleName\": \"Kumar\",\n  \"lastName\": \"Sharma\",\n  \"phoneNumber\": \"+91-9876543210\",\n  \"address\": \"Tower B, 5th Floor, Silicon Valley Tech Park, Whitefield, Bangalore, Karnataka\",\n  \"emergencyContactNumber\": \"+91-9123456789\",\n  \"department\": \"ENGINEERING\",\n  \"jobTitle\": \"SENIOR_ENGINEER\",\n  \"workLocation\": \"HYBRID\",\n  \"joiningDate\": \"2024-03-01\",\n  \"aadharNumber\": \"987654321099\",\n  \"panCardNumber\": \"ABCDE1234F\",\n  \"pfNumber\": \"KA/BLR/0012345/000/0007890\",\n  \"pfUan\": \"100987654321\",\n  \"bankAccountNumber\": \"987654321000\",\n  \"bankName\": \"National Bank\",\n  \"ifscCode\": \"NATB0001234\"\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/employees",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "employees"]
+						},
+						"description": "Publishes EmployeeCreated to Kafka (employee.events) so Payroll's employee_ref stays in sync."
+					}
+				},
+				{
+					"name": "Get All Employees (Paginated)",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/employees?page=0&size=10",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "employees"],
+							"query": [
+								{ "key": "page", "value": "0" },
+								{ "key": "size", "value": "10" }
+							]
+						}
+					}
+				},
+				{
+					"name": "Get Employee by Business ID",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/employees/{{employeeId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "employees", "{{employeeId}}"]
+						}
+					}
+				},
+				{
+					"name": "Filter by Department",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/employees/department/ENGINEERING",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "employees", "department", "ENGINEERING"]
+						}
+					}
+				},
+				{
+					"name": "Filter by Status",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/employees/status/ACTIVE",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "employees", "status", "ACTIVE"]
+						}
+					}
+				},
+				{
+					"name": "Partial Update Employee (PATCH)",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"phoneNumber\": \"+91-9988776655\",\n  \"workLocation\": \"REMOTE\"\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/employees/{{employeeId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "employees", "{{employeeId}}"]
+						}
+					}
+				},
+				{
+					"name": "Deactivate Employee (Soft Delete)",
+					"request": {
+						"method": "DELETE",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/employees/{{employeeId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "employees", "{{employeeId}}"]
+						},
+						"description": "Sets status to TERMINATED and publishes EmployeeDeactivated to Kafka."
+					}
+				}
+			]
+		},
+		{
+			"name": "2. Payroll - Salary Structures",
+			"item": [
+				{
+					"name": "Create Salary Structure",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"basicSalary\": 50000.00,\n  \"effectiveFrom\": \"2024-03-01\",\n  \"components\": [\n    { \"componentType\": \"EARNING\", \"componentName\": \"House Rent Allowance (HRA)\", \"calculationType\": \"PERCENTAGE\", \"value\": 40.00 },\n    { \"componentType\": \"EARNING\", \"componentName\": \"Special Allowance\", \"calculationType\": \"FIXED_AMOUNT\", \"value\": 10000.00 },\n    { \"componentType\": \"DEDUCTION\", \"componentName\": \"PF\", \"calculationType\": \"PERCENTAGE\", \"value\": 12.00 },\n    { \"componentType\": \"DEDUCTION\", \"componentName\": \"PROF TAX\", \"calculationType\": \"FIXED_AMOUNT\", \"value\": 200.00 },\n    { \"componentType\": \"DEDUCTION\", \"componentName\": \"LABOUR WELFARE FUND\", \"calculationType\": \"FIXED_AMOUNT\", \"value\": 50.00 }\n  ]\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/salary-structures",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "salary-structures"]
+						}
+					}
+				},
+				{
+					"name": "Get Active Salary Structure",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/salary-structures/employee/{{employeeId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "salary-structures", "employee", "{{employeeId}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "3. Payroll - Individual Payslip",
+			"item": [
+				{
+					"name": "Generate Employee Payroll",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.id) {",
+									"    pm.collectionVariables.set('payslipId', jsonData.id);",
+									"    console.log('Saved payslipId:', jsonData.id);",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"month\": 7,\n  \"year\": 2026,\n  \"effectiveWorkDays\": 31,\n  \"lopDays\": 0\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payroll/employees/{{employeeId}}/generate",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payroll", "employees", "{{employeeId}}", "generate"]
+						}
+					}
+				},
+				{
+					"name": "View / Print HTML Payslip",
+					"request": {
+						"method": "GET",
+						"header": [{ "key": "Accept", "value": "text/html" }],
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payroll/employees/{{employeeId}}/payslips/{{payslipId}}/html",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payroll", "employees", "{{employeeId}}", "payslips", "{{payslipId}}", "html"]
+						},
+						"description": "Open the raw URL in a browser to view/print — Postman will just show the HTML source."
+					}
+				},
+				{
+					"name": "Get Employee Payslip Details (JSON)",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payroll/employees/{{employeeId}}/payslips/{{payslipId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payroll", "employees", "{{employeeId}}", "payslips", "{{payslipId}}"]
+						}
+					}
+				},
+				{
+					"name": "Get All Payslips for Employee",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payroll/employees/{{employeeId}}/payslips",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payroll", "employees", "{{employeeId}}", "payslips"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "4. Payroll - Batch Period Workflow",
+			"item": [
+				{
+					"name": "1. Create Payroll Period",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var jsonData = pm.response.json();",
+									"if (jsonData.id) {",
+									"    pm.collectionVariables.set('periodId', jsonData.id);",
+									"    console.log('Saved periodId:', jsonData.id);",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"month\": 7,\n  \"year\": 2026\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payroll/periods",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payroll", "periods"]
+						}
+					}
+				},
+				{
+					"name": "2. Calculate Payroll for Period",
+					"request": {
+						"method": "POST",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payroll/periods/{{periodId}}/calculate",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payroll", "periods", "{{periodId}}", "calculate"]
+						},
+						"description": "Calculates payslips for all active employees who have an active salary structure."
+					}
+				},
+				{
+					"name": "3. Get Payroll Period Details",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payroll/periods/{{periodId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payroll", "periods", "{{periodId}}"]
+						}
+					}
+				},
+				{
+					"name": "4. Approve Payroll Period",
+					"request": {
+						"method": "POST",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payroll/periods/{{periodId}}/approve",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payroll", "periods", "{{periodId}}", "approve"]
+						}
+					}
+				},
+				{
+					"name": "5. Process Payroll Period (Disburse & Lock)",
+					"request": {
+						"method": "POST",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payroll/periods/{{periodId}}/process",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payroll", "periods", "{{periodId}}", "process"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "5. Inventory - Categories",
+			"item": [
+				{
+					"name": "List Categories",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/categories",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "categories"]
+						}
+					}
+				},
+				{
+					"name": "Create Category",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var body = pm.response.json();",
+									"if (body.id) { pm.collectionVariables.set('categoryId', body.id); }"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"name\": \"Spare Parts\"\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/categories",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "categories"]
+						}
+					}
+				},
+				{
+					"name": "Rename Category",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"name\": \"Spare Parts (renamed)\"\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/categories/{{categoryId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "categories", "{{categoryId}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "6. Inventory - Units",
+			"item": [
+				{
+					"name": "List Units",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/units",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "units"]
+						}
+					}
+				},
+				{
+					"name": "Create Unit",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var body = pm.response.json();",
+									"if (body.id) { pm.collectionVariables.set('unitId', body.id); }"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"code\": \"PCS\",\n  \"name\": \"Pieces\"\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/units",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "units"]
+						}
+					}
+				},
+				{
+					"name": "Rename Unit",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"name\": \"Pieces (renamed)\"\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/units/{{unitId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "units", "{{unitId}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "7. Inventory - Locations",
+			"item": [
+				{
+					"name": "List Locations",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/locations?page=0&size=20",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "locations"],
+							"query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+						}
+					}
+				},
+				{
+					"name": "Get Location by Id",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/locations/{{warehouseLocationId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "locations", "{{warehouseLocationId}}"]
+						}
+					}
+				},
+				{
+					"name": "Create Warehouse Location",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var body = pm.response.json();",
+									"if (body.id) { pm.collectionVariables.set('warehouseLocationId', body.id); }"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"type\": \"WAREHOUSE\",\n  \"name\": \"Main Warehouse\"\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/locations",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "locations"]
+						}
+					}
+				},
+				{
+					"name": "Create Outlet Location",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var body = pm.response.json();",
+									"if (body.id) { pm.collectionVariables.set('outletLocationId', body.id); }"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"type\": \"OUTLET\",\n  \"name\": \"Downtown Outlet\"\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/locations",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "locations"]
+						}
+					}
+				},
+				{
+					"name": "Update Location (rename / deactivate)",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"name\": \"Main Warehouse (Renamed)\",\n  \"isActive\": true\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/locations/{{warehouseLocationId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "locations", "{{warehouseLocationId}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "8. Inventory - Products",
+			"item": [
+				{
+					"name": "List Products",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/products?page=0&size=20",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "products"],
+							"query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+						}
+					}
+				},
+				{
+					"name": "Get Product by Id",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/products/{{productId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "products", "{{productId}}"]
+						}
+					}
+				},
+				{
+					"name": "Create Product",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var body = pm.response.json();",
+									"if (body.id) { pm.collectionVariables.set('productId', body.id); }"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"sku\": \"BOLT-M8\",\n  \"name\": \"M8 Bolt\",\n  \"categoryId\": \"{{categoryId}}\",\n  \"unitId\": \"{{unitId}}\",\n  \"type\": \"PART\",\n  \"isBatchTracked\": false,\n  \"isExpiryTracked\": false,\n  \"customAttributes\": { \"material\": \"steel\" }\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/products",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "products"]
+						},
+						"description": "Needs categoryId and unitId already saved — run '5. Inventory - Categories' -> Create Category and '6. Inventory - Units' -> Create Unit first."
+					}
+				},
+				{
+					"name": "Update Product (partial update / deactivate)",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"M8 Bolt (Zinc Plated)\",\n  \"customAttributes\": { \"material\": \"steel\", \"finish\": \"zinc\" }\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/products/{{productId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "products", "{{productId}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "9. Inventory - Suppliers",
+			"item": [
+				{
+					"name": "List Suppliers",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/suppliers?page=0&size=20",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "suppliers"],
+							"query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+						}
+					}
+				},
+				{
+					"name": "Get Supplier by Id",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/suppliers/{{supplierId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "suppliers", "{{supplierId}}"]
+						}
+					}
+				},
+				{
+					"name": "Create Supplier",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var body = pm.response.json();",
+									"if (body.id) { pm.collectionVariables.set('supplierId', body.id); }"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"name\": \"Acme Fasteners\",\n  \"contactInfo\": { \"email\": \"sales@acme-fasteners.example\", \"phone\": \"+1-555-0100\" }\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/suppliers",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "suppliers"]
+						}
+					}
+				},
+				{
+					"name": "Update Supplier (partial update / deactivate)",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"contactInfo\": { \"email\": \"orders@acme-fasteners.example\", \"phone\": \"+1-555-0100\" }\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/suppliers/{{supplierId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "suppliers", "{{supplierId}}"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "10. Inventory - Stock",
+			"item": [
+				{
+					"name": "List Stock Balances",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/stock?page=0&size=20",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "stock"],
+							"query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+						}
+					}
+				},
+				{
+					"name": "Stock Below Reorder Level",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/stock/below-reorder-level",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "stock", "below-reorder-level"]
+						}
+					}
+				},
+				{
+					"name": "Set Reorder Level",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"reorderLevel\": 20\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/stock/{{productId}}/{{warehouseLocationId}}/reorder-level",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "stock", "{{productId}}", "{{warehouseLocationId}}", "reorder-level"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "11. Inventory - Stock Movements",
+			"item": [
+				{
+					"name": "Stock In",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" },
+							{ "key": "Idempotency-Key", "value": "{{$guid}}" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"productId\": \"{{productId}}\",\n  \"locationId\": \"{{warehouseLocationId}}\",\n  \"qty\": 100,\n  \"unitCost\": 2.50,\n  \"batchNo\": null,\n  \"expiryDate\": null,\n  \"referenceType\": \"MANUAL\",\n  \"referenceId\": null\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/stock-in",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "stock-in"]
+						},
+						"description": "Idempotency-Key uses Postman's dynamic {{$guid}} — a real frontend should generate a fresh UUID per user-initiated action and resend the SAME key on retry, not a new one."
+					}
+				},
+				{
+					"name": "Stock Out (returns an array — one entry per batch consumed)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" },
+							{ "key": "Idempotency-Key", "value": "{{$guid}}" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"productId\": \"{{productId}}\",\n  \"locationId\": \"{{warehouseLocationId}}\",\n  \"qty\": 10,\n  \"activityId\": \"{{activityId}}\",\n  \"employeeId\": \"{{employeeId}}\",\n  \"referenceType\": \"MANUAL\",\n  \"referenceId\": null\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/stock-out",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "stock-out"]
+						}
+					}
+				},
+				{
+					"name": "Transfer (Warehouse -> Outlet)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" },
+							{ "key": "Idempotency-Key", "value": "{{$guid}}" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"productId\": \"{{productId}}\",\n  \"fromLocationId\": \"{{warehouseLocationId}}\",\n  \"toLocationId\": \"{{outletLocationId}}\",\n  \"qty\": 15,\n  \"referenceType\": \"MANUAL\",\n  \"referenceId\": null\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/transfer",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "transfer"]
+						}
+					}
+				},
+				{
+					"name": "Adjustment",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" },
+							{ "key": "Idempotency-Key", "value": "{{$guid}}" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"productId\": \"{{productId}}\",\n  \"locationId\": \"{{warehouseLocationId}}\",\n  \"deltaQty\": -2,\n  \"reason\": \"Cycle count correction\"\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/adjustment",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "adjustment"]
+						}
+					}
+				},
+				{
+					"name": "Transaction History (product @ location)",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/products/{{productId}}/locations/{{warehouseLocationId}}/transactions?page=0&size=20",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "products", "{{productId}}", "locations", "{{warehouseLocationId}}", "transactions"],
+							"query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "12. Inventory - Wastage",
+			"item": [
+				{
+					"name": "Record Wastage",
+					"request": {
+						"method": "POST",
+						"header": [
+							{ "key": "Content-Type", "value": "application/json" },
+							{ "key": "Idempotency-Key", "value": "{{$guid}}" }
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"productId\": \"{{productId}}\",\n  \"locationId\": \"{{warehouseLocationId}}\",\n  \"qty\": 3,\n  \"reasonCode\": \"DAMAGED\",\n  \"employeeId\": \"{{employeeId}}\",\n  \"activityId\": null,\n  \"evidenceFileId\": null\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/wastage",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "wastage"]
+						}
+					}
+				},
+				{
+					"name": "List Wastage",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/wastage?page=0&size=20",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "wastage"],
+							"query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "13. Inventory - Purchase Orders",
+			"item": [
+				{
+					"name": "List Purchase Orders",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/purchase-orders?page=0&size=20",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "purchase-orders"],
+							"query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+						}
+					}
+				},
+				{
+					"name": "Get Purchase Order by Id",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/purchase-orders/{{purchaseOrderId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "purchase-orders", "{{purchaseOrderId}}"]
+						}
+					}
+				},
+				{
+					"name": "Create Purchase Order",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var body = pm.response.json();",
+									"if (body.id) { pm.collectionVariables.set('purchaseOrderId', body.id); }",
+									"if (body.items && body.items.length > 0) { pm.collectionVariables.set('purchaseOrderItemId', body.items[0].id); }"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"supplierId\": \"{{supplierId}}\",\n  \"locationId\": \"{{warehouseLocationId}}\",\n  \"expectedDeliveryDate\": \"2027-01-01\",\n  \"items\": [\n    { \"productId\": \"{{productId}}\", \"qty\": 50, \"unitPrice\": 2.25 }\n  ]\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/purchase-orders",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "purchase-orders"]
+						}
+					}
+				},
+				{
+					"name": "List Overdue Purchase Orders",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/purchase-orders/overdue",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "purchase-orders", "overdue"]
+						}
+					}
+				},
+				{
+					"name": "Set Delay Reason",
+					"request": {
+						"method": "PATCH",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"reason\": \"Supplier reports factory backlog, revised ETA next week\"\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/purchase-orders/{{purchaseOrderId}}/delay-reason",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "purchase-orders", "{{purchaseOrderId}}", "delay-reason"]
+						}
+					}
+				},
+				{
+					"name": "Receive Goods Against PO",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"lines\": [\n    { \"purchaseOrderItemId\": \"{{purchaseOrderItemId}}\", \"receivedQty\": 50, \"unitCost\": 2.25 }\n  ]\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/purchase-orders/{{purchaseOrderId}}/goods-receipts",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "purchase-orders", "{{purchaseOrderId}}", "goods-receipts"]
+						}
+					}
+				},
+				{
+					"name": "Cancel Purchase Order",
+					"request": {
+						"method": "POST",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/purchase-orders/{{purchaseOrderId}}/cancel",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "purchase-orders", "{{purchaseOrderId}}", "cancel"]
+						},
+						"description": "Only valid while the PO is still DRAFT/SUBMITTED — run against a freshly-created PO that hasn't been received yet."
+					}
+				}
+			]
+		},
+		{
+			"name": "14. Inventory - Activities (Jobs/Recipes) & Cost",
+			"item": [
+				{
+					"name": "Create Activity",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var body = pm.response.json();",
+									"if (body.id) { pm.collectionVariables.set('activityId', body.id); }"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"type\": \"JOB\",\n  \"name\": \"Job #4821 - Brake service\",\n  \"locationId\": \"{{warehouseLocationId}}\"\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/activities",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "activities"]
+						}
+					}
+				},
+				{
+					"name": "Get Activity by Id",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/activities/{{activityId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "activities", "{{activityId}}"]
+						}
+					}
+				},
+				{
+					"name": "Add Labor to Activity",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": { "mode": "raw", "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"hours\": 2.5\n}" },
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/activities/{{activityId}}/labor",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "activities", "{{activityId}}", "labor"]
+						},
+						"description": "Inventory Service resolves the labor rate by calling Payroll's internal labor-rate endpoint for this employeeId (Section 20 cost tracking)."
+					}
+				},
+				{
+					"name": "Get Activity Cost Roll-up",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/inventory/activities/{{activityId}}/cost",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "inventory", "activities", "{{activityId}}", "cost"]
+						}
+					}
+				}
+			]
+		}
+	]
+}
