@@ -5,9 +5,9 @@ spring:
   application:
     name: payroll-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/inventoryops_payroll
-    username: postgres
-    password: FAmi12@#
+    url: ${PAYROLL_DB_URL:jdbc:postgresql://localhost:5432/inventoryops_payroll}
+    username: ${PAYROLL_DB_USER:postgres}
+    password: ${PAYROLL_DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -22,6 +22,12 @@ spring:
     locations: classpath:db/migration
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
     consumer:
       group-id: payroll-service-employee-events
       auto-offset-reset: earliest
@@ -31,12 +37,52 @@ spring:
 eureka:
   client:
     service-url:
-      defaultZone: http://localhost:8761/eureka/
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
   instance:
     prefer-ip-address: true
 
 app:
-  employee-service-url: http://localhost:8081
+  service-name: PAYROLL
+  employee-service-url: ${EMPLOYEE_SERVICE_URL:http://localhost:8081}
+
+  # Payroll -> Payment is synchronous (Section 16): Finance needs an immediate answer on whether
+  # the run was accepted. The read timeout is deliberately long — a several-hundred-item salary
+  # batch takes time, and giving up early on a request that is still disbursing is worse than
+  # waiting.
+  payment-service:
+    base-url: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+    internal-service-token: ${PAYMENT_INTERNAL_TOKEN:}
+    connect-timeout-ms: 5000
+    read-timeout-ms: 120000
+
+  auth-service:
+    base-url: ${AUTH_SERVICE_URL:http://localhost:8080}
+    internal-service-token: ${AUTH_INTERNAL_TOKEN:}
+    service-config-cache-ttl-seconds: 30
+    fail-open-grace-seconds: 300
+    dev-assume-enabled: ${AUTH_DEV_ASSUME_ENABLED:false}
+
+  security:
+    enforce-permissions: ${ENFORCE_PERMISSIONS:false}
+
+  tenant:
+    # LOCAL DEVELOPMENT ONLY — see payment-service's equivalent setting.
+    dev-default-org-id: ${DEV_DEFAULT_ORG_ID:}
+    # Organization assigned to employee events published before Employee Service became
+    # tenant-aware. Matches the backfill value used in the Flyway migrations.
+    legacy-org-id: 00000000-0000-0000-0000-000000000001
+
+  labor-rate:
+    standard-hours-per-month: 208
+
   kafka:
     topic:
       employee-events: employee.events
+      payment-events: payment.events
+      payroll-events: payroll.events
+    consumer:
+      payment-group-id: payroll-service-payment-events
+    outbox:
+      relay-fixed-delay-ms: 2000
+      batch-size: 100
+      max-attempts: 10

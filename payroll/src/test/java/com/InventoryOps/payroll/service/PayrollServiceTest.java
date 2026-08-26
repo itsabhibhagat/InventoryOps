@@ -8,7 +8,10 @@ import com.InventoryOps.payroll.entity.*;
 import com.InventoryOps.payroll.enums.*;
 import com.InventoryOps.payroll.exception.PayrollProcessingException;
 import com.InventoryOps.payroll.exception.ResourceNotFoundException;
+import com.InventoryOps.payroll.event.OutboxWriter;
 import com.InventoryOps.payroll.repository.*;
+import com.InventoryOps.payroll.tenant.TenantTestSupport;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,6 +49,9 @@ class PayrollServiceTest {
     @Mock
     private EmployeeServiceClient employeeServiceClient;
 
+    @Mock
+    private OutboxWriter outboxWriter;
+
     @InjectMocks
     private PayrollServiceImpl payrollService;
 
@@ -53,8 +59,16 @@ class PayrollServiceTest {
     private SalaryStructure salaryStructure;
     private PayrollPeriod draftPeriod;
 
+    @AfterEach
+    void tearDown() {
+        TenantTestSupport.clear();
+    }
+
     @BeforeEach
     void setUp() {
+        // PayrollServiceImpl now reads the organization from the request-scoped tenant context
+        // (Section 4) instead of querying globally, so tests must bind one.
+        TenantTestSupport.bind();
         activeEmployee = EmployeeRef.builder()
                 .id(1L)
                 .employeeId("EMP-1001")
@@ -122,7 +136,7 @@ class PayrollServiceTest {
     @Test
     void createPayrollPeriod_success() {
         PayrollPeriodCreateRequest request = new PayrollPeriodCreateRequest(8, 2026);
-        when(payrollPeriodRepository.findByPeriodMonthAndPeriodYear(8, 2026))
+        when(payrollPeriodRepository.findByOrganizationIdAndPeriodMonthAndPeriodYear(TenantTestSupport.TEST_ORG_ID, 8, 2026))
                 .thenReturn(Optional.empty());
         when(payrollPeriodRepository.save(any(PayrollPeriod.class))).thenReturn(draftPeriod);
 
@@ -135,7 +149,7 @@ class PayrollServiceTest {
     @Test
     void createPayrollPeriod_duplicate_throws() {
         PayrollPeriodCreateRequest request = new PayrollPeriodCreateRequest(7, 2026);
-        when(payrollPeriodRepository.findByPeriodMonthAndPeriodYear(7, 2026))
+        when(payrollPeriodRepository.findByOrganizationIdAndPeriodMonthAndPeriodYear(TenantTestSupport.TEST_ORG_ID, 7, 2026))
                 .thenReturn(Optional.of(draftPeriod));
 
         assertThatThrownBy(() -> payrollService.createPayrollPeriod(request))
@@ -145,9 +159,9 @@ class PayrollServiceTest {
 
     @Test
     void generateEmployeePayroll_matchesReferenceStructure() {
-        when(payrollPeriodRepository.findByPeriodMonthAndPeriodYear(7, 2026))
+        when(payrollPeriodRepository.findByOrganizationIdAndPeriodMonthAndPeriodYear(TenantTestSupport.TEST_ORG_ID, 7, 2026))
                 .thenReturn(Optional.of(draftPeriod));
-        when(employeeRefRepository.findByEmployeeId("EMP-1001"))
+        when(employeeRefRepository.findByOrganizationIdAndEmployeeId(TenantTestSupport.TEST_ORG_ID, "EMP-1001"))
                 .thenReturn(Optional.of(activeEmployee));
         when(salaryStructureRepository.findByEmployeeRefAndActiveTrue(activeEmployee))
                 .thenReturn(Optional.of(salaryStructure));
@@ -175,9 +189,9 @@ class PayrollServiceTest {
 
     @Test
     void calculatePayroll_success() {
-        when(payrollPeriodRepository.findById(1L)).thenReturn(Optional.of(draftPeriod));
+        when(payrollPeriodRepository.findByOrganizationIdAndId(TenantTestSupport.TEST_ORG_ID, 1L)).thenReturn(Optional.of(draftPeriod));
         when(payrollPeriodRepository.save(any(PayrollPeriod.class))).thenReturn(draftPeriod);
-        when(employeeRefRepository.findByStatus(EmployeeRefStatus.ACTIVE))
+        when(employeeRefRepository.findByOrganizationIdAndStatus(TenantTestSupport.TEST_ORG_ID, EmployeeRefStatus.ACTIVE))
                 .thenReturn(List.of(activeEmployee));
         when(payslipRepository.findByPayrollPeriodAndEmployeeRef(any(), any()))
                 .thenReturn(Optional.empty());
@@ -196,9 +210,9 @@ class PayrollServiceTest {
 
     @Test
     void calculatePayroll_skipsEmployeeWithoutStructure() {
-        when(payrollPeriodRepository.findById(1L)).thenReturn(Optional.of(draftPeriod));
+        when(payrollPeriodRepository.findByOrganizationIdAndId(TenantTestSupport.TEST_ORG_ID, 1L)).thenReturn(Optional.of(draftPeriod));
         when(payrollPeriodRepository.save(any(PayrollPeriod.class))).thenReturn(draftPeriod);
-        when(employeeRefRepository.findByStatus(EmployeeRefStatus.ACTIVE))
+        when(employeeRefRepository.findByOrganizationIdAndStatus(TenantTestSupport.TEST_ORG_ID, EmployeeRefStatus.ACTIVE))
                 .thenReturn(List.of(activeEmployee));
         when(payslipRepository.findByPayrollPeriodAndEmployeeRef(any(), any()))
                 .thenReturn(Optional.empty());
@@ -214,7 +228,7 @@ class PayrollServiceTest {
     @Test
     void calculatePayroll_wrongStatus_throws() {
         draftPeriod.setStatus(PayrollStatus.PROCESSED);
-        when(payrollPeriodRepository.findById(1L)).thenReturn(Optional.of(draftPeriod));
+        when(payrollPeriodRepository.findByOrganizationIdAndId(TenantTestSupport.TEST_ORG_ID, 1L)).thenReturn(Optional.of(draftPeriod));
 
         assertThatThrownBy(() -> payrollService.calculatePayroll(1L))
                 .isInstanceOf(PayrollProcessingException.class)
@@ -224,7 +238,7 @@ class PayrollServiceTest {
     @Test
     void approvePayroll_success() {
         draftPeriod.setStatus(PayrollStatus.CALCULATED);
-        when(payrollPeriodRepository.findById(1L)).thenReturn(Optional.of(draftPeriod));
+        when(payrollPeriodRepository.findByOrganizationIdAndId(TenantTestSupport.TEST_ORG_ID, 1L)).thenReturn(Optional.of(draftPeriod));
         when(payrollPeriodRepository.save(any(PayrollPeriod.class))).thenAnswer(inv -> inv.getArgument(0));
 
         PayrollPeriodResponse response = payrollService.approvePayroll(1L);
@@ -235,7 +249,7 @@ class PayrollServiceTest {
     @Test
     void approvePayroll_notCalculated_throws() {
         draftPeriod.setStatus(PayrollStatus.DRAFT);
-        when(payrollPeriodRepository.findById(1L)).thenReturn(Optional.of(draftPeriod));
+        when(payrollPeriodRepository.findByOrganizationIdAndId(TenantTestSupport.TEST_ORG_ID, 1L)).thenReturn(Optional.of(draftPeriod));
 
         assertThatThrownBy(() -> payrollService.approvePayroll(1L))
                 .isInstanceOf(PayrollProcessingException.class)
@@ -245,7 +259,7 @@ class PayrollServiceTest {
     @Test
     void processPayroll_success() {
         draftPeriod.setStatus(PayrollStatus.APPROVED);
-        when(payrollPeriodRepository.findById(1L)).thenReturn(Optional.of(draftPeriod));
+        when(payrollPeriodRepository.findByOrganizationIdAndId(TenantTestSupport.TEST_ORG_ID, 1L)).thenReturn(Optional.of(draftPeriod));
         when(payrollPeriodRepository.save(any(PayrollPeriod.class))).thenAnswer(inv -> inv.getArgument(0));
         when(payslipRepository.findByPayrollPeriod(draftPeriod)).thenReturn(List.of());
         when(payslipRepository.saveAll(any())).thenReturn(List.of());
@@ -259,7 +273,7 @@ class PayrollServiceTest {
     @Test
     void processPayroll_notApproved_throws() {
         draftPeriod.setStatus(PayrollStatus.CALCULATED);
-        when(payrollPeriodRepository.findById(1L)).thenReturn(Optional.of(draftPeriod));
+        when(payrollPeriodRepository.findByOrganizationIdAndId(TenantTestSupport.TEST_ORG_ID, 1L)).thenReturn(Optional.of(draftPeriod));
 
         assertThatThrownBy(() -> payrollService.processPayroll(1L))
                 .isInstanceOf(PayrollProcessingException.class)
@@ -280,7 +294,7 @@ class PayrollServiceTest {
                 .lineItems(new ArrayList<>())
                 .generatedAt(LocalDateTime.now())
                 .build();
-        when(payslipRepository.findById(1L)).thenReturn(Optional.of(payslip));
+        when(payslipRepository.findByOrganizationIdAndId(TenantTestSupport.TEST_ORG_ID, 1L)).thenReturn(Optional.of(payslip));
 
         PayslipResponse response = payrollService.getPayslip(1L);
 
@@ -322,7 +336,7 @@ class PayrollServiceTest {
                 .lineItems(new ArrayList<>(List.of(basicItem)))
                 .build();
 
-        when(payslipRepository.findById(1L)).thenReturn(Optional.of(payslip));
+        when(payslipRepository.findByOrganizationIdAndId(TenantTestSupport.TEST_ORG_ID, 1L)).thenReturn(Optional.of(payslip));
 
         String html = payrollService.generatePayslipHtml(1L);
 
@@ -346,7 +360,7 @@ class PayrollServiceTest {
                 .lineItems(new ArrayList<>())
                 .generatedAt(LocalDateTime.now())
                 .build();
-        when(employeeRefRepository.findByEmployeeId("EMP-1001"))
+        when(employeeRefRepository.findByOrganizationIdAndEmployeeId(TenantTestSupport.TEST_ORG_ID, "EMP-1001"))
                 .thenReturn(Optional.of(activeEmployee));
         when(payslipRepository.findByEmployeeRef(activeEmployee))
                 .thenReturn(List.of(payslip));
@@ -359,7 +373,7 @@ class PayrollServiceTest {
 
     @Test
     void getPayrollPeriod_notFound_throws() {
-        when(payrollPeriodRepository.findById(999L)).thenReturn(Optional.empty());
+        when(payrollPeriodRepository.findByOrganizationIdAndId(TenantTestSupport.TEST_ORG_ID, 999L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> payrollService.getPayrollPeriod(999L))
                 .isInstanceOf(ResourceNotFoundException.class);

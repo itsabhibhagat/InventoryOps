@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -29,16 +30,17 @@ public class EmployeeRefSyncService {
     private final PayslipRepository payslipRepository;
 
     @Transactional
-    public void handleEmployeeCreated(EmployeeEventPayload payload) {
-        log.info("Handling EmployeeCreated event for: {}", payload.employeeId());
+    public void handleEmployeeCreated(UUID organizationId, EmployeeEventPayload payload) {
+        log.info("Handling EmployeeCreated event for: {} (org {})", payload.employeeId(), organizationId);
 
-        if (employeeRefRepository.existsByEmployeeId(payload.employeeId())) {
+        if (employeeRefRepository.existsByOrganizationIdAndEmployeeId(organizationId, payload.employeeId())) {
             log.warn("EmployeeRef already exists for: {}, updating instead", payload.employeeId());
-            handleEmployeeUpdated(payload);
+            handleEmployeeUpdated(organizationId, payload);
             return;
         }
 
         EmployeeRef ref = EmployeeRef.builder()
+                .organizationId(organizationId)
                 .employeeId(payload.employeeId())
                 .firstName(payload.firstName())
                 .lastName(payload.lastName())
@@ -60,13 +62,15 @@ public class EmployeeRefSyncService {
     }
 
     @Transactional
-    public void handleEmployeeUpdated(EmployeeEventPayload payload) {
-        log.info("Handling EmployeeUpdated event for: {}", payload.employeeId());
+    public void handleEmployeeUpdated(UUID organizationId, EmployeeEventPayload payload) {
+        log.info("Handling EmployeeUpdated event for: {} (org {})", payload.employeeId(), organizationId);
 
-        EmployeeRef ref = employeeRefRepository.findByEmployeeId(payload.employeeId())
+        EmployeeRef ref = employeeRefRepository
+                .findByOrganizationIdAndEmployeeId(organizationId, payload.employeeId())
                 .orElseGet(() -> {
                     log.warn("EmployeeRef not found for update, creating: {}", payload.employeeId());
                     return EmployeeRef.builder()
+                            .organizationId(organizationId)
                             .employeeId(payload.employeeId())
                             .status(EmployeeRefStatus.ACTIVE)
                             .lastSyncedAt(LocalDateTime.now())
@@ -92,10 +96,11 @@ public class EmployeeRefSyncService {
     }
 
     @Transactional
-    public void handleEmployeeDeactivated(DeactivationEventPayload payload) {
-        log.info("Handling EmployeeDeactivated event for: {}", payload.employeeId());
+    public void handleEmployeeDeactivated(UUID organizationId, DeactivationEventPayload payload) {
+        log.info("Handling EmployeeDeactivated event for: {} (org {})", payload.employeeId(), organizationId);
 
-        EmployeeRef ref = employeeRefRepository.findByEmployeeId(payload.employeeId())
+        EmployeeRef ref = employeeRefRepository
+                .findByOrganizationIdAndEmployeeId(organizationId, payload.employeeId())
                 .orElseThrow(() -> new RuntimeException("EmployeeRef not found: " + payload.employeeId()));
 
         // 1. Set status to TERMINATED
@@ -108,7 +113,7 @@ public class EmployeeRefSyncService {
                 ? payload.deactivationDate() : LocalDate.now();
 
         List<PayrollPeriod> inProgressPeriods = payrollPeriodRepository
-                .findByStatus(PayrollStatus.IN_PROGRESS);
+                .findByOrganizationIdAndStatus(organizationId, PayrollStatus.IN_PROGRESS);
 
         for (PayrollPeriod period : inProgressPeriods) {
             payslipRepository.findByPayrollPeriodAndEmployeeRef(period, ref)
@@ -121,7 +126,7 @@ public class EmployeeRefSyncService {
 
         // Also check CALCULATED periods (not yet approved)
         List<PayrollPeriod> calculatedPeriods = payrollPeriodRepository
-                .findByStatus(PayrollStatus.CALCULATED);
+                .findByOrganizationIdAndStatus(organizationId, PayrollStatus.CALCULATED);
 
         for (PayrollPeriod period : calculatedPeriods) {
             payslipRepository.findByPayrollPeriodAndEmployeeRef(period, ref)

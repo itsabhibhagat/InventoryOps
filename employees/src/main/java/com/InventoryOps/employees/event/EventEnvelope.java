@@ -7,9 +7,9 @@ import java.util.UUID;
 /**
  * Common event envelope shape shared by every domain event (architecture doc Section 34).
  *
- * <p>{@code organizationId} is nullable for now: employees isn't tenant-scoped yet (a known,
- * separately-tracked gap against Section 4 — multi-tenancy retrofit is a larger effort of its own).
- * Once it lands, this field starts carrying a real value with no envelope/consumer shape change.
+ * <p>{@code organizationId} carries the owning tenant, which is what lets Payroll apply an
+ * employee event to the right organization's local reference table instead of matching on a
+ * globally-assumed-unique employee id.
  */
 public record EventEnvelope(
         UUID eventId,
@@ -22,9 +22,9 @@ public record EventEnvelope(
         String aggregateId,
         Map<String, Object> payload
 ) {
-    public static EventEnvelope of(String eventType, int eventVersion, String aggregateId,
-                                    Map<String, Object> payload) {
-        return new EventEnvelope(UUID.randomUUID(), eventType, eventVersion, null,
+    public static EventEnvelope of(String eventType, int eventVersion, UUID organizationId,
+                                   String aggregateId, Map<String, Object> payload) {
+        return new EventEnvelope(UUID.randomUUID(), eventType, eventVersion, organizationId,
                 "employee-service", Instant.now(), null, aggregateId, payload);
     }
 }

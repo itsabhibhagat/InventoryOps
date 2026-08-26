@@ -7,9 +7,15 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Repository
 public interface PayrollPeriodRepository extends JpaRepository<PayrollPeriod, Long> {
-    Optional<PayrollPeriod> findByPeriodMonthAndPeriodYear(int month, int year);
-    List<PayrollPeriod> findByStatus(PayrollStatus status);
+
+    Optional<PayrollPeriod> findByOrganizationIdAndPeriodMonthAndPeriodYear(
+            UUID organizationId, int month, int year);
+
+    Optional<PayrollPeriod> findByOrganizationIdAndId(UUID organizationId, Long id);
+
+    List<PayrollPeriod> findByOrganizationIdAndStatus(UUID organizationId, PayrollStatus status);
 }

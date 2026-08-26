@@ -7,6 +7,8 @@ import com.InventoryOps.employees.enums.EmploymentStatus;
 import com.InventoryOps.employees.event.OutboxWriter;
 import com.InventoryOps.employees.exception.*;
 import com.InventoryOps.employees.repository.EmployeeRepository;
+import com.InventoryOps.employees.security.RequirePermission;
+import com.InventoryOps.employees.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -17,6 +19,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Service
@@ -33,12 +36,15 @@ public class EmployeeServiceImpl implements EmployeeService {
 
     @Override
     @Transactional
+    @RequirePermission("employee.create")
     public EmployeeResponse createEmployee(EmployeeCreateRequest request) {
-        if (employeeRepository.existsByAadharNumber(request.aadharNumber())) {
+        UUID organizationId = TenantContext.getOrganizationId();
+        if (employeeRepository.existsByOrganizationIdAndAadharNumber(organizationId, request.aadharNumber())) {
             throw new DuplicateAadharException(request.aadharNumber());
         }
 
         Employee employee = Employee.builder()
+                .organizationId(organizationId)
                 .firstName(request.firstName())
                 .middleName(request.middleName())
                 .lastName(request.lastName())
@@ -68,36 +74,45 @@ public class EmployeeServiceImpl implements EmployeeService {
         log.info("Created employee: {}", saved.getEmployeeId());
 
         // Outbox write — same transaction as the row above (architecture doc Section 16/19).
-        outboxWriter.append("Employee", saved.getEmployeeId(), "EmployeeCreated", employeePayload(saved));
+        outboxWriter.append(organizationId, "Employee", saved.getEmployeeId(), "EmployeeCreated",
+                employeePayload(saved));
 
         return EmployeeResponse.from(saved);
     }
 
     @Override
+    @RequirePermission("employee.view")
     public EmployeeResponse getEmployeeByEmployeeId(String employeeId) {
         Employee employee = findByEmployeeIdOrThrow(employeeId);
         return EmployeeResponse.from(employee);
     }
 
     @Override
+    @RequirePermission("employee.view")
     public Page<EmployeeResponse> getAllEmployees(Pageable pageable) {
-        return employeeRepository.findAll(pageable).map(EmployeeResponse::from);
+        return employeeRepository.findByOrganizationId(TenantContext.getOrganizationId(), pageable)
+                .map(EmployeeResponse::from);
     }
 
     @Override
+    @RequirePermission("employee.view")
     public List<EmployeeResponse> getEmployeesByDepartment(Department department) {
-        return employeeRepository.findByDepartment(department).stream()
+        return employeeRepository
+                .findByOrganizationIdAndDepartment(TenantContext.getOrganizationId(), department).stream()
                 .map(EmployeeResponse::from).toList();
     }
 
     @Override
+    @RequirePermission("employee.view")
     public List<EmployeeResponse> getEmployeesByStatus(EmploymentStatus status) {
-        return employeeRepository.findByEmploymentStatus(status).stream()
+        return employeeRepository
+                .findByOrganizationIdAndEmploymentStatus(TenantContext.getOrganizationId(), status).stream()
                 .map(EmployeeResponse::from).toList();
     }
 
     @Override
     @Transactional
+    @RequirePermission("employee.update")
     public EmployeeResponse updateEmployee(String employeeId, EmployeeUpdateRequest request) {
         Employee employee = findByEmployeeIdOrThrow(employeeId);
 
@@ -122,25 +137,28 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee saved = employeeRepository.save(employee);
         log.info("Updated employee: {}", saved.getEmployeeId());
 
-        outboxWriter.append("Employee", saved.getEmployeeId(), "EmployeeUpdated", employeePayload(saved));
+        outboxWriter.append(saved.getOrganizationId(), "Employee", saved.getEmployeeId(),
+                "EmployeeUpdated", employeePayload(saved));
 
         return EmployeeResponse.from(saved);
     }
 
     @Override
     @Transactional
+    @RequirePermission("employee.disable")
     public void deactivateEmployee(String employeeId) {
         Employee employee = findByEmployeeIdOrThrow(employeeId);
         employee.setEmploymentStatus(EmploymentStatus.TERMINATED);
         employeeRepository.save(employee);
         log.info("Deactivated employee: {}", employeeId);
 
-        outboxWriter.append("Employee", employeeId, "EmployeeDeactivated",
+        outboxWriter.append(employee.getOrganizationId(), "Employee", employeeId, "EmployeeDeactivated",
                 Map.of("employeeId", employeeId, "deactivationDate", LocalDate.now().toString()));
     }
 
     @Override
     @Transactional
+    @RequirePermission("employee.disable")
     public void deleteEmployee(String employeeId) {
         Employee employee = findByEmployeeIdOrThrow(employeeId);
         employeeRepository.delete(employee);
@@ -154,7 +172,8 @@ public class EmployeeServiceImpl implements EmployeeService {
     }
 
     private Employee findByEmployeeIdOrThrow(String employeeId) {
-        return employeeRepository.findByEmployeeId(employeeId)
+        return employeeRepository
+                .findByOrganizationIdAndEmployeeId(TenantContext.getOrganizationId(), employeeId)
                 .orElseThrow(() -> new EmployeeNotFoundException(employeeId));
     }
 

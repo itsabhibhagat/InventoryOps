@@ -6,6 +6,7 @@ import com.InventoryOps.payroll.entity.*;
 import com.InventoryOps.payroll.enums.EmployeeRefStatus;
 import com.InventoryOps.payroll.enums.PayrollStatus;
 import com.InventoryOps.payroll.repository.*;
+import com.InventoryOps.payroll.tenant.TenantTestSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -77,10 +78,10 @@ class EmployeeRefSyncServiceTest {
 
     @Test
     void handleEmployeeCreated_createsRef() {
-        when(employeeRefRepository.existsByEmployeeId("EMP-1001")).thenReturn(false);
+        when(employeeRefRepository.existsByOrganizationIdAndEmployeeId(TenantTestSupport.TEST_ORG_ID, "EMP-1001")).thenReturn(false);
         when(employeeRefRepository.save(any(EmployeeRef.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        employeeRefSyncService.handleEmployeeCreated(createPayload);
+        employeeRefSyncService.handleEmployeeCreated(TenantTestSupport.TEST_ORG_ID, createPayload);
 
         ArgumentCaptor<EmployeeRef> captor = ArgumentCaptor.forClass(EmployeeRef.class);
         verify(employeeRefRepository).save(captor.capture());
@@ -96,8 +97,8 @@ class EmployeeRefSyncServiceTest {
 
     @Test
     void handleEmployeeCreated_alreadyExists_updates() {
-        when(employeeRefRepository.existsByEmployeeId("EMP-1001")).thenReturn(true);
-        when(employeeRefRepository.findByEmployeeId("EMP-1001"))
+        when(employeeRefRepository.existsByOrganizationIdAndEmployeeId(TenantTestSupport.TEST_ORG_ID, "EMP-1001")).thenReturn(true);
+        when(employeeRefRepository.findByOrganizationIdAndEmployeeId(TenantTestSupport.TEST_ORG_ID, "EMP-1001"))
                 .thenReturn(Optional.of(existingRef));
         when(employeeRefRepository.save(any(EmployeeRef.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -107,7 +108,7 @@ class EmployeeRefSyncServiceTest {
                 "9876543210", "HDFC", "HDFC0001234"
         );
 
-        employeeRefSyncService.handleEmployeeCreated(updatePayload);
+        employeeRefSyncService.handleEmployeeCreated(TenantTestSupport.TEST_ORG_ID, updatePayload);
 
         verify(employeeRefRepository).save(any(EmployeeRef.class));
         assertThat(existingRef.getFirstName()).isEqualTo("Johnny");
@@ -116,7 +117,7 @@ class EmployeeRefSyncServiceTest {
 
     @Test
     void handleEmployeeUpdated_success() {
-        when(employeeRefRepository.findByEmployeeId("EMP-1001"))
+        when(employeeRefRepository.findByOrganizationIdAndEmployeeId(TenantTestSupport.TEST_ORG_ID, "EMP-1001"))
                 .thenReturn(Optional.of(existingRef));
         when(employeeRefRepository.save(any(EmployeeRef.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -125,7 +126,7 @@ class EmployeeRefSyncServiceTest {
                 null, null, null, null, null, null, null
         );
 
-        employeeRefSyncService.handleEmployeeUpdated(updatePayload);
+        employeeRefSyncService.handleEmployeeUpdated(TenantTestSupport.TEST_ORG_ID, updatePayload);
 
         verify(employeeRefRepository).save(any(EmployeeRef.class));
         assertThat(existingRef.getFirstName()).isEqualTo("Jane");
@@ -139,15 +140,15 @@ class EmployeeRefSyncServiceTest {
         DeactivationEventPayload payload = new DeactivationEventPayload(
                 "EMP-1001", LocalDate.of(2026, 8, 15)
         );
-        when(employeeRefRepository.findByEmployeeId("EMP-1001"))
+        when(employeeRefRepository.findByOrganizationIdAndEmployeeId(TenantTestSupport.TEST_ORG_ID, "EMP-1001"))
                 .thenReturn(Optional.of(existingRef));
         when(employeeRefRepository.save(any(EmployeeRef.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(payrollPeriodRepository.findByStatus(PayrollStatus.IN_PROGRESS))
+        when(payrollPeriodRepository.findByOrganizationIdAndStatus(TenantTestSupport.TEST_ORG_ID, PayrollStatus.IN_PROGRESS))
                 .thenReturn(List.of());
-        when(payrollPeriodRepository.findByStatus(PayrollStatus.CALCULATED))
+        when(payrollPeriodRepository.findByOrganizationIdAndStatus(TenantTestSupport.TEST_ORG_ID, PayrollStatus.CALCULATED))
                 .thenReturn(List.of());
 
-        employeeRefSyncService.handleEmployeeDeactivated(payload);
+        employeeRefSyncService.handleEmployeeDeactivated(TenantTestSupport.TEST_ORG_ID, payload);
 
         assertThat(existingRef.getStatus()).isEqualTo(EmployeeRefStatus.TERMINATED);
         verify(employeeRefRepository).save(existingRef);
@@ -181,18 +182,18 @@ class EmployeeRefSyncServiceTest {
                 .generatedAt(LocalDateTime.now())
                 .build();
 
-        when(employeeRefRepository.findByEmployeeId("EMP-1001"))
+        when(employeeRefRepository.findByOrganizationIdAndEmployeeId(TenantTestSupport.TEST_ORG_ID, "EMP-1001"))
                 .thenReturn(Optional.of(existingRef));
         when(employeeRefRepository.save(any(EmployeeRef.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(payrollPeriodRepository.findByStatus(PayrollStatus.IN_PROGRESS))
+        when(payrollPeriodRepository.findByOrganizationIdAndStatus(TenantTestSupport.TEST_ORG_ID, PayrollStatus.IN_PROGRESS))
                 .thenReturn(List.of(inProgressPeriod));
-        when(payrollPeriodRepository.findByStatus(PayrollStatus.CALCULATED))
+        when(payrollPeriodRepository.findByOrganizationIdAndStatus(TenantTestSupport.TEST_ORG_ID, PayrollStatus.CALCULATED))
                 .thenReturn(List.of());
         when(payslipRepository.findByPayrollPeriodAndEmployeeRef(inProgressPeriod, existingRef))
                 .thenReturn(Optional.of(existingPayslip));
         when(payslipRepository.save(any(Payslip.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        employeeRefSyncService.handleEmployeeDeactivated(payload);
+        employeeRefSyncService.handleEmployeeDeactivated(TenantTestSupport.TEST_ORG_ID, payload);
 
         assertThat(existingPayslip.isProrated()).isTrue();
         assertThat(existingPayslip.getProratedDays()).isEqualTo(15); // Aug 1-15
@@ -228,18 +229,18 @@ class EmployeeRefSyncServiceTest {
                 .generatedAt(LocalDateTime.now())
                 .build();
 
-        when(employeeRefRepository.findByEmployeeId("EMP-1001"))
+        when(employeeRefRepository.findByOrganizationIdAndEmployeeId(TenantTestSupport.TEST_ORG_ID, "EMP-1001"))
                 .thenReturn(Optional.of(existingRef));
         when(employeeRefRepository.save(any(EmployeeRef.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(payrollPeriodRepository.findByStatus(PayrollStatus.IN_PROGRESS))
+        when(payrollPeriodRepository.findByOrganizationIdAndStatus(TenantTestSupport.TEST_ORG_ID, PayrollStatus.IN_PROGRESS))
                 .thenReturn(List.of(inProgressPeriod));
-        when(payrollPeriodRepository.findByStatus(PayrollStatus.CALCULATED))
+        when(payrollPeriodRepository.findByOrganizationIdAndStatus(TenantTestSupport.TEST_ORG_ID, PayrollStatus.CALCULATED))
                 .thenReturn(List.of());
         when(payslipRepository.findByPayrollPeriodAndEmployeeRef(inProgressPeriod, existingRef))
                 .thenReturn(Optional.of(existingPayslip));
         when(payslipRepository.save(any(Payslip.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        employeeRefSyncService.handleEmployeeDeactivated(payload);
+        employeeRefSyncService.handleEmployeeDeactivated(TenantTestSupport.TEST_ORG_ID, payload);
 
         assertThat(existingPayslip.isLocked()).isTrue();
     }
@@ -249,10 +250,10 @@ class EmployeeRefSyncServiceTest {
         DeactivationEventPayload payload = new DeactivationEventPayload(
                 "EMP-9999", LocalDate.now()
         );
-        when(employeeRefRepository.findByEmployeeId("EMP-9999"))
+        when(employeeRefRepository.findByOrganizationIdAndEmployeeId(TenantTestSupport.TEST_ORG_ID, "EMP-9999"))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> employeeRefSyncService.handleEmployeeDeactivated(payload))
+        assertThatThrownBy(() -> employeeRefSyncService.handleEmployeeDeactivated(TenantTestSupport.TEST_ORG_ID, payload))
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("EmployeeRef not found");
     }
