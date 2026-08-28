@@ -1,5 +1,7 @@
 server:
-  port: 8084
+  # 8081=employees, 8082=payroll, 8083=inventory-service, 8084=auth-service, 8080=api-gateway —
+  # this service takes 8085. (Was wrongly set to 8084, colliding with auth-service.)
+  port: 8085
 
 spring:
   application:
@@ -43,6 +45,11 @@ eureka:
 
 app:
   service-name: PAYMENT
+  # Service credential Payroll's PaymentServiceClient must present as `Authorization: Bearer
+  # <this>` on every /internal/v1/payments/** call (architecture doc Section 8/24: internal
+  # endpoints require a service credential distinct from user tokens). Same
+  # dev-internal-token convention every other service's internal endpoint pairing uses.
+  internal-service-token: ${PAYMENT_SERVICE_INTERNAL_TOKEN:dev-internal-token}
   kafka:
     topic:
       payment-events: payment.events
@@ -55,15 +62,24 @@ app:
   # unreachable and no recent cached answer exists — an Auth outage must not become a window in
   # which a disabled organization can still move money.
   auth-service:
-    base-url: ${AUTH_SERVICE_URL:http://localhost:8080}
-    internal-service-token: ${AUTH_INTERNAL_TOKEN:}
+    # auth-service itself runs on 8084 — this was wrongly pointed at 8080, which is the API
+    # Gateway's port, not auth-service's. /internal/v1/** routes are never exposed through the
+    # gateway (Section 8/24), so this must always be auth-service's own direct address.
+    base-url: ${AUTH_SERVICE_URL:http://localhost:8084}
+    internal-service-token: ${AUTH_INTERNAL_TOKEN:dev-internal-token}
     service-config-cache-ttl-seconds: 30
     fail-open-grace-seconds: 300
     dev-assume-enabled: ${AUTH_DEV_ASSUME_ENABLED:false}
 
   security:
-    # Turn off only until the gateway is in place and actually forwards X-Permissions.
-    enforce-permissions: ${ENFORCE_PERMISSIONS:false}
+    # The API Gateway now exists and forwards X-Permissions on every route it proxies (see
+    # /api-gateway), so this can default on. Safe to do now that createPayment/createBatchPayout
+    # no longer carry @RequirePermission — those two are only ever reached via the
+    # service-credential-gated /internal/v1/payments/** path (Payroll), which authenticates via
+    # the internal-service-token, not a forwarded user permission (Section 8/24) — the remaining
+    # @RequirePermission usages (payment.view/payment.refund) are all on the public,
+    # gateway-routed path where X-Permissions is actually populated.
+    enforce-permissions: ${ENFORCE_PERMISSIONS:true}
 
   tenant:
     # LOCAL DEVELOPMENT ONLY. Attributes header-less requests to this organization so the service is

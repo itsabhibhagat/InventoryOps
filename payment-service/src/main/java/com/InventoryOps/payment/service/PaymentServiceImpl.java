@@ -7,6 +7,7 @@ import com.InventoryOps.payment.exception.PaymentProcessingException;
 import com.InventoryOps.payment.exception.ResourceNotFoundException;
 import com.InventoryOps.payment.repository.*;
 import com.InventoryOps.payment.security.RequirePermission;
+import com.InventoryOps.payment.security.ServiceStatusGuard;
 import com.InventoryOps.payment.service.provider.*;
 import com.InventoryOps.payment.tenant.TenantContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -47,6 +48,10 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentIdGenerator paymentIdGenerator;
     private final BankAccountValidator bankAccountValidator;
     private final ObjectMapper objectMapper;
+    private final ServiceStatusGuard serviceStatusGuard;
+
+    @Value("${app.service-name:PAYMENT}")
+    private String serviceName;
 
     @Value("${app.payment.default-provider:SIMULATED}")
     private String defaultProviderName;
@@ -61,20 +66,31 @@ public class PaymentServiceImpl implements PaymentService {
     private String defaultPayoutMode;
 
     // ------------------------------------------------------------------ create
+    //
+    // No @RequirePermission on createPayment/createBatchPayout: both are reachable only via
+    // InternalPaymentController (/internal/v1/payments/**), which authenticates the caller
+    // (Payroll) via a service credential, not a user token (architecture doc Section 8/24 —
+    // "internal endpoints require... a signed internal JWT... distinct from user tokens"). Payroll
+    // already checked the acting user's own payroll.process permission before ever making this
+    // call; re-checking a payment.* permission here would require Payroll to forward the user's
+    // resolved permission set on a service-to-service call, which the doc's model doesn't call
+    // for. The service-status check (Section 6 step 4 — org-level, not user-permission-level)
+    // still applies to both, called directly here since PermissionAspect's pointcut only fires
+    // for @RequirePermission-annotated methods.
 
     @Override
-    @RequirePermission("payment.create")
     public CreatePaymentResponse createPayment(CreatePaymentRequest request) {
         UUID organizationId = TenantContext.getOrganizationId();
+        serviceStatusGuard.ensureEnabled(organizationId, serviceName);
         bankAccountValidator.validateBankDetails(
                 request.payeeName(), request.payeeBankAccount(), request.payeeIfsc(), request.amount());
         return CreatePaymentResponse.from(execute(organizationId, request, null));
     }
 
     @Override
-    @RequirePermission("payment.create")
     public BatchPayoutResponse createBatchPayout(BatchPayoutRequest request) {
         UUID organizationId = TenantContext.getOrganizationId();
+        serviceStatusGuard.ensureEnabled(organizationId, serviceName);
         UUID actor = TenantContext.getUserId();
         String currency = request.currency() != null ? request.currency() : defaultCurrency;
 

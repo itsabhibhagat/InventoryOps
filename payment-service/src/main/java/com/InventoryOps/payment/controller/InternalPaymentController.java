@@ -18,6 +18,13 @@ import java.util.List;
  * Service-to-service payment API, called by Payroll (Section 14). Internal routes are never exposed
  * through the public gateway route table (Section 8); the organization still comes from the
  * gateway-style {@code X-Org-Id} header that the calling service propagates, never from the body.
+ *
+ * <p>Authenticated by {@link com.InventoryOps.payment.security.InternalServiceAuthFilter} — every
+ * request under {@code /internal/v1/payments/**} is checked for a valid {@code Authorization:
+ * Bearer <app.internal-service-token>} before it ever reaches a controller method here, the same
+ * convention auth-service's {@code InternalOrganizationController} uses. This used to be missing
+ * entirely: any caller who could reach this port could trigger real bank payouts with zero
+ * credential, even though Payroll's own client already sent the token expecting it to be checked.
  */
 @RestController
 @RequestMapping("/internal/v1/payments")
@@ -33,6 +40,7 @@ public class InternalPaymentController {
                     + "idempotencyKey — it is what prevents a retry from paying an employee twice.")
     @ApiResponses({
             @ApiResponse(responseCode = "202", description = "Accepted"),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid internal service credential"),
             @ApiResponse(responseCode = "403", description = "Payment service disabled for this organization"),
             @ApiResponse(responseCode = "422", description = "Validation or processing error")
     })
@@ -47,6 +55,7 @@ public class InternalPaymentController {
                     + "individual items can fail without affecting the rest.")
     @ApiResponses({
             @ApiResponse(responseCode = "202", description = "Batch processed (see per-item results)"),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid internal service credential"),
             @ApiResponse(responseCode = "403", description = "Payment service disabled for this organization")
     })
     public ResponseEntity<BatchPayoutResponse> createBatchPayout(@Valid @RequestBody BatchPayoutRequest request) {

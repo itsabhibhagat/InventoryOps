@@ -1,0 +1,79 @@
+server:
+  # 8081=employees, 8082=payroll, 8083=inventory-service, 8084=auth-service, 8085=payment-service,
+  # 8080=api-gateway, 8761=eureka — this service takes 8086.
+  port: ${SERVER_PORT:8086}
+
+spring:
+  application:
+    name: audit-service
+  datasource:
+    url: ${AUDIT_DB_URL:jdbc:postgresql://localhost:5432/inventoryops_audit}
+    username: ${AUDIT_DB_USER:postgres}
+    password: ${AUDIT_DB_PASSWORD:postgres}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: audit-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        spring.json.trusted.packages: "*"
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+
+# ---------------------------------------------------------------------------
+# Audit Service is a platform service like Auth (architecture doc Section 3) — it never has its
+# own ServiceStatusGuard check, since AUDIT is "always on" (Section 33's API table). It ONLY
+# consumes domain events (never produces any — Section 15: "does not need to be a Kafka producer
+# of business events") and exposes a read-only, audit.view-gated query API. Behind the gateway it
+# trusts X-Org-Id/X-User-Id/X-Permissions exactly like every other business service (Section 4).
+# ---------------------------------------------------------------------------
+app:
+  service-name: AUDIT
+  kafka:
+    topics:
+      - organization.events
+      - employee.events
+      - inventory.events
+      - payroll.events
+      - payment.events
+  security:
+    enforce-permissions: ${ENFORCE_PERMISSIONS:true}
+  tenant:
+    # LOCAL DEVELOPMENT ONLY — see every other service's equivalent setting.
+    dev-default-org-id: ${DEV_DEFAULT_ORG_ID:}
+  pagination:
+    max-page-size: 200
+
+logging:
+  pattern:
+    console: "%d{ISO8601} %-5level [org=%X{organizationId}] [req=%X{requestId}] [corr=%X{correlationId}] %logger{36} - %msg%n"

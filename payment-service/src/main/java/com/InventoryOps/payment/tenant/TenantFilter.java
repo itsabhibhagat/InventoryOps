@@ -96,12 +96,23 @@ public class TenantFilter extends OncePerRequestFilter {
         }
     }
 
+    /**
+     * Hand-rolled JSON, deliberately NOT the autoconfigured {@code ObjectMapper} bean: this filter
+     * runs during {@code onRefresh()} (embedded Tomcat bootstrap), before
+     * {@code finishBeanFactoryInitialization()} — the autoconfigured ObjectMapper may not exist yet
+     * at that point. Shape matches {@link com.InventoryOps.payment.exception.ErrorResponse}
+     * (Section 33's common error shape) — this used to be a different, service-specific shape.
+     */
     private void writeError(HttpServletResponse response, String requestId, String code, String message)
             throws IOException {
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType("application/json");
-        response.getWriter().write("{\"status\":401,\"error\":\"" + code + "\",\"message\":\""
-                + message + "\",\"requestId\":\"" + requestId + "\"}");
+        response.getWriter().write("{\"error\":{\"code\":\"" + escape(code) + "\",\"message\":\""
+                + escape(message) + "\",\"requestId\":\"" + escape(requestId) + "\"}}");
+    }
+
+    private static String escape(String value) {
+        return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private static String firstNonBlank(String a, String b) {

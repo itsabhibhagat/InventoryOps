@@ -36,8 +36,8 @@ public class PaymentServiceClientImpl implements PaymentServiceClient {
 
     public PaymentServiceClientImpl(
             RestClient.Builder builder,
-            @Value("${app.payment-service.base-url:http://localhost:8084}") String baseUrl,
-            @Value("${app.payment-service.internal-service-token:}") String internalToken,
+            @Value("${app.payment-service.base-url:http://localhost:8085}") String baseUrl,
+            @Value("${app.payment-service.internal-service-token:dev-internal-token}") String internalToken,
             @Value("${app.payment-service.connect-timeout-ms:5000}") long connectTimeoutMs,
             @Value("${app.payment-service.read-timeout-ms:120000}") long readTimeoutMs) {
         ClientHttpRequestFactorySettings settings = ClientHttpRequestFactorySettings.defaults()

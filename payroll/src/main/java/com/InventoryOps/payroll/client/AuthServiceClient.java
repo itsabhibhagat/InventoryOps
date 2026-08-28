@@ -16,8 +16,8 @@ public class AuthServiceClient {
     private final RestClient restClient;
 
     public AuthServiceClient(RestClient.Builder builder,
-                             @Value("${app.auth-service.base-url:http://localhost:8080}") String baseUrl,
-                             @Value("${app.auth-service.internal-service-token:}") String internalToken) {
+                             @Value("${app.auth-service.base-url:http://localhost:8084}") String baseUrl,
+                             @Value("${app.auth-service.internal-service-token:dev-internal-token}") String internalToken) {
         this.restClient = builder
                 .baseUrl(baseUrl)
                 .defaultHeader("Authorization", "Bearer " + internalToken)

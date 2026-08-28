@@ -23,7 +23,7 @@ eureka:
 app:
   service-name: PAYMENT
   auth-service:
-    base-url: http://localhost:8080
+    base-url: http://localhost:8084
     internal-service-token: test-token
     dev-assume-enabled: true
   security:

@@ -1,6 +1,8 @@
 CREATE DATABASE inventoryops_employees;
 CREATE DATABASE inventoryops_payroll;
 CREATE DATABASE inventoryops_payment;
+CREATE DATABASE inventoryops_auth;
+CREATE DATABASE inventoryops_audit;
 CREATE DATABASE inventory_saas;
 
 \c inventory_saas;

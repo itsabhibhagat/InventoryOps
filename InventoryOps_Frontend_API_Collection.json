@@ -1169,5 +1169,35 @@
 				}
 			]
 		}
-	]
+		,
+		{
+			"name": "15. Audit",
+			"description": "Read-only query API over the immutable audit trail (architecture doc Section 15) — every admin action, service enable/disable, and (best-effort inferred) domain event across the platform. Gated by audit.view.",
+			"item": [
+				{
+					"name": "List Audit Events",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/audit/events?page=0&size=20",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "audit", "events"],
+							"query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+						}
+					}
+				},
+				{
+					"name": "List Audit Events - Filtered (action)",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/audit/events?action=ServiceDisabled",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "audit", "events"],
+							"query": [{ "key": "action", "value": "ServiceDisabled" }]
+						}
+					}
+				}
+			]
+		}	]
 }

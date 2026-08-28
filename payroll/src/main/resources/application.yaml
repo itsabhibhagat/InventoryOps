@@ -50,14 +50,19 @@ app:
   # batch takes time, and giving up early on a request that is still disbursing is worse than
   # waiting.
   payment-service:
-    base-url: ${PAYMENT_SERVICE_URL:http://localhost:8084}
-    internal-service-token: ${PAYMENT_INTERNAL_TOKEN:}
+    # payment-service runs on 8085 (it was wrongly configured on 8084, colliding with
+    # auth-service — see payment-service/application.yaml). Token default matches the
+    # dev-internal-token convention every other internal-service pairing in this repo uses.
+    base-url: ${PAYMENT_SERVICE_URL:http://localhost:8085}
+    internal-service-token: ${PAYMENT_INTERNAL_TOKEN:dev-internal-token}
     connect-timeout-ms: 5000
     read-timeout-ms: 120000
 
   auth-service:
-    base-url: ${AUTH_SERVICE_URL:http://localhost:8080}
-    internal-service-token: ${AUTH_INTERNAL_TOKEN:}
+    # auth-service runs on 8084 — this was wrongly pointed at 8080, the API Gateway's port.
+    # /internal/v1/** routes are never exposed through the gateway (Section 8/24).
+    base-url: ${AUTH_SERVICE_URL:http://localhost:8084}
+    internal-service-token: ${AUTH_INTERNAL_TOKEN:dev-internal-token}
     service-config-cache-ttl-seconds: 30
     fail-open-grace-seconds: 300
     dev-assume-enabled: ${AUTH_DEV_ASSUME_ENABLED:false}

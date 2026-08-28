@@ -21,6 +21,6 @@ public class OpenApiConfig {
                 .version("v1.0.0")
                 .contact(new Contact().name("InventoryOps Engineering Team").email("engineering@inventoryops.com"))
                 .license(new License().name("Apache 2.0").url("https://springdoc.org")))
-            .servers(List.of(new Server().url("http://localhost:8084").description("Local Development Server")));
+            .servers(List.of(new Server().url("http://localhost:8085").description("Local Development Server")));
     }
 }

@@ -64,6 +64,20 @@ public class OrgServiceConfigService {
         String eventType = newStatus == ServiceStatus.ENABLED ? "ServiceEnabled" : "ServiceDisabled";
         outboxWriter.append("OrganizationServiceConfig", organizationId, eventType, organizationId, payload);
 
+        // Explicit Audited envelope alongside the domain event above (Section 16's note: "each
+        // service also emits an explicit Audited{action, before, after} envelope... when the change
+        // is audit-sensitive (e.g., permission changes, service enable/disable)") — Audit Service
+        // uses this directly rather than having to infer resource_type/before/after from the
+        // ServiceEnabled/ServiceDisabled payload's generic shape.
+        Map<String, Object> auditedPayload = new LinkedHashMap<>();
+        auditedPayload.put("action", eventType);
+        auditedPayload.put("resourceType", "OrganizationServiceConfig");
+        auditedPayload.put("resourceId", serviceName);
+        auditedPayload.put("actorUserId", actorUserId);
+        auditedPayload.put("before", Map.of("status", previousStatus == null ? "NONE" : previousStatus.name()));
+        auditedPayload.put("after", Map.of("status", newStatus.name()));
+        outboxWriter.append("OrganizationServiceConfig", organizationId, "Audited", organizationId, auditedPayload);
+
         log.info("Organization {} service {} -> {} (actor {})", organizationId, serviceName, newStatus, actorUserId);
     }
 

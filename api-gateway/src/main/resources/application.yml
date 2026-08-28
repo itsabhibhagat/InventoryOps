@@ -39,6 +39,14 @@ spring:
           uri: lb://inventory-service
           predicates:
             - Path=/api/v1/inventory/**
+        - id: payment-service
+          uri: lb://payment-service
+          predicates:
+            - Path=/api/v1/payments/**
+        - id: audit-service
+          uri: lb://audit-service
+          predicates:
+            - Path=/api/v1/audit/**
       # Section 10 — CORS handled centrally at the gateway, not duplicated per downstream service.
       # Wide open for local dev; tighten allowed-origins before any real deployment.
       globalcors:
