@@ -1,41 +1,277 @@
-version: '3.8'
+# =============================================================================
+# InventoryOps — full local stack.
+#
+#   docker compose up -d --build       start everything
+#   docker compose logs -f api-gateway tail one service
+#   docker compose down                stop (keeps data)
+#   docker compose down -v             stop and wipe Postgres/Kafka data
+#
+# Entry point: http://localhost:8080  (API Gateway — the ONLY public door)
+# Eureka dashboard: http://localhost:8761
+#
+# Every service also publishes its own port for direct debugging, but production
+# traffic should always go through the gateway: it is the only component allowed
+# to set X-Org-Id / X-User-Id / X-Permissions / X-Roles on a downstream request.
+# =============================================================================
+
+name: inventoryops
+
+# ---- shared building blocks -------------------------------------------------
+x-service-base: &service-base
+  restart: unless-stopped
+  networks: [inventoryops]
+  environment: &common-env
+    SPRING_KAFKA_BOOTSTRAPSERVERS: kafka:9092
+    KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+    EUREKA_URL: http://eureka-server:8761/eureka/
+    # Service-to-service (internal /internal/v1/** calls never go via the gateway).
+    AUTH_SERVICE_URL: http://auth-service:8084
+    AUTH_SERVICE_BASE_URL: http://auth-service:8084
+    EMPLOYEE_SERVICE_URL: http://employee-service:8081
+    PAYROLL_SERVICE_BASE_URL: http://payroll-service:8082
+    PAYMENT_SERVICE_URL: http://payment-service:8085
+    AUTH_INTERNAL_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
+    AUTH_SERVICE_INTERNAL_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
+    PAYROLL_SERVICE_INTERNAL_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
+    PAYMENT_INTERNAL_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
+    PAYMENT_SERVICE_INTERNAL_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
+    JWT_SECRET: ${JWT_SECRET:-dev-only-secret-key-please-override-in-real-envs-32bytes+}
+    ENFORCE_PERMISSIONS: ${ENFORCE_PERMISSIONS:-true}
+    DEV_DEFAULT_ORG_ID: ${DEV_DEFAULT_ORG_ID:-}
+    AUTH_DEV_ASSUME_ENABLED: ${AUTH_DEV_ASSUME_ENABLED:-false}
+    TZ: UTC
+
+x-infra-ready: &infra-ready
+  postgres:
+    condition: service_healthy
+  kafka:
+    condition: service_healthy
+  eureka-server:
+    condition: service_healthy
 
 services:
+  # ===========================================================================
+  # Infrastructure
+  # ===========================================================================
   postgres:
     image: postgres:16-alpine
     container_name: inventoryops-postgres
+    restart: unless-stopped
+    networks: [inventoryops]
     ports:
-      - "5432:5432"
+      # 5433 on the host on purpose — a native Postgres install commonly already
+      # owns 5432 and silently intercepts it ahead of Docker's forwarding.
+      # Inside the network everything still talks to postgres:5432.
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: postgres
     volumes:
-      - inventoryops_pg_data:/var/lib/postgresql/data
-      - ./docker/postgres-init:/docker-entrypoint-initdb.d
+      - pg_data:/var/lib/postgresql/data
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d postgres"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 20s
 
   kafka:
     image: apache/kafka:3.7.0
     container_name: inventoryops-kafka
+    restart: unless-stopped
+    networks: [inventoryops]
     ports:
-      - "9092:9092"
+      # Host clients (your IDE, kafkacat) use localhost:29092.
+      # Containers use kafka:9092. Two listeners, because a single
+      # advertised address cannot be correct for both.
+      - "${KAFKA_HOST_PORT:-29092}:29092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
-      interval: 30s
+      interval: 15s
       timeout: 10s
-      retries: 3
+      retries: 10
+      start_period: 30s
+
+  # ===========================================================================
+  # Platform services
+  # ===========================================================================
+  eureka-server:
+    <<: *service-base
+    build: ./eureka-server
+    container_name: inventoryops-eureka
+    ports: ["8761:8761"]
+    environment:
+      TZ: UTC
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/8761' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  auth-service:
+    <<: *service-base
+    build: ./auth-service
+    container_name: inventoryops-auth
+    ports: ["8084:8084"]
+    depends_on: *infra-ready
+    environment:
+      <<: *common-env
+      # This service hardcodes its datasource in application.yaml, so the URL is
+      # overridden here rather than through its own placeholder.
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventoryops_auth
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      JWT_ACCESS_TTL_MINUTES: ${JWT_ACCESS_TTL_MINUTES:-15}
+      JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS:-30}
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/8084' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 45s
+
+  api-gateway:
+    <<: *service-base
+    build: ./api-gateway
+    container_name: inventoryops-gateway
+    ports: ["8080:8080"]
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    environment:
+      <<: *common-env
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/8080' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+
+  audit-service:
+    <<: *service-base
+    build: ./audit-service
+    container_name: inventoryops-audit
+    ports: ["8086:8086"]
+    depends_on: *infra-ready
+    environment:
+      <<: *common-env
+      AUDIT_DB_URL: jdbc:postgresql://postgres:5432/inventoryops_audit
+      AUDIT_DB_USER: ${POSTGRES_USER:-postgres}
+      AUDIT_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+
+  # ===========================================================================
+  # Business services
+  # ===========================================================================
+  employee-service:
+    <<: *service-base
+    build: ./employees
+    container_name: inventoryops-employees
+    ports: ["8081:8081"]
+    depends_on: *infra-ready
+    environment:
+      <<: *common-env
+      # Hardcoded in application.yaml — overridden via the Spring env var directly.
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventoryops_employees
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/8081' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 45s
+
+  payroll-service:
+    <<: *service-base
+    build: ./payroll
+    container_name: inventoryops-payroll
+    ports: ["8082:8082"]
+    depends_on:
+      <<: *infra-ready
+      employee-service:
+        condition: service_healthy
+    environment:
+      <<: *common-env
+      PAYROLL_DB_URL: jdbc:postgresql://postgres:5432/inventoryops_payroll
+      PAYROLL_DB_USER: ${POSTGRES_USER:-postgres}
+      PAYROLL_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+
+  inventory-service:
+    <<: *service-base
+    build: ./inventory-service
+    container_name: inventoryops-inventory
+    ports: ["8083:8083"]
+    depends_on: *infra-ready
+    environment:
+      <<: *common-env
+      # Two connections on purpose: Flyway migrates as the schema-owning role,
+      # the app runs as a least-privilege role so RLS policies actually apply.
+      DB_URL: jdbc:postgresql://postgres:5432/inventory_saas
+      DB_USERNAME: inventory_app
+      DB_PASSWORD: inventory_app
+      FLYWAY_URL: jdbc:postgresql://postgres:5432/inventory_saas
+      FLYWAY_USERNAME: inventory_owner
+      FLYWAY_PASSWORD: inventory_owner
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/8083' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 45s
+
+  payment-service:
+    <<: *service-base
+    build: ./payment-service
+    container_name: inventoryops-payment
+    ports: ["8085:8085"]
+    depends_on: *infra-ready
+    environment:
+      <<: *common-env
+      PAYMENT_DB_URL: jdbc:postgresql://postgres:5432/inventoryops_payment
+      PAYMENT_DB_USER: ${POSTGRES_USER:-postgres}
+      PAYMENT_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # SIMULATED by default — no real money moves without explicit Razorpay creds.
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-SIMULATED}
+      SIMULATE_INSTANT_SETTLEMENT: ${SIMULATE_INSTANT_SETTLEMENT:-true}
+      SIMULATED_WEBHOOK_ENABLED: ${SIMULATED_WEBHOOK_ENABLED:-true}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      RAZORPAY_ACCOUNT_NUMBER: ${RAZORPAY_ACCOUNT_NUMBER:-}
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/8085' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 45s
+
+networks:
+  inventoryops:
+    driver: bridge
 
 volumes:
-  inventoryops_pg_data:
+  pg_data:
+  kafka_data:

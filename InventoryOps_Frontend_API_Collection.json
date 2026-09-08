@@ -12,6 +12,7 @@
 		]
 	},
 	"variable": [
+		{ "key": "eureka_url", "value": "http://localhost:8761", "type": "string" },
 		{ "key": "gateway_url", "value": "http://localhost:8080", "type": "string" },
 		{ "key": "accessToken", "value": "", "type": "string" },
 		{ "key": "refreshToken", "value": "", "type": "string" },
@@ -26,11 +27,48 @@
 		{ "key": "supplierId", "value": "", "type": "string" },
 		{ "key": "purchaseOrderId", "value": "", "type": "string" },
 		{ "key": "purchaseOrderItemId", "value": "", "type": "string" },
-		{ "key": "activityId", "value": "", "type": "string" }
+		{ "key": "activityId", "value": "", "type": "string" },
+		{ "key": "paymentIntentId", "value": "", "type": "string" },
+		{ "key": "batchId", "value": "", "type": "string" }
 	],
 	"item": [
 		{
-			"name": "0. Auth",
+			"name": "0. Discovery & Gateway Health",
+			"description": "Platform-level health checks and service registry.",
+			"item": [
+				{
+					"name": "Eureka Registered Applications",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"header": [
+							{ "key": "Accept", "value": "application/json" }
+						],
+						"url": {
+							"raw": "{{eureka_url}}/eureka/apps",
+							"host": ["{{eureka_url}}"],
+							"path": ["eureka", "apps"]
+						},
+						"description": "Returns all microservices currently registered with Eureka discovery server."
+					}
+				},
+				{
+					"name": "Gateway Health",
+					"request": {
+						"auth": { "type": "noauth" },
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/actuator/health",
+							"host": ["{{gateway_url}}"],
+							"path": ["actuator", "health"]
+						},
+						"description": "Checks the health status of the API Gateway."
+					}
+				}
+			]
+		},
+		{
+			"name": "1. Auth Service",
 			"description": "Signup/Login/Refresh/Logout are public (no token needed) — they override the collection-level bearer auth with 'noauth'. Everything else here needs a token, which Login/Refresh save automatically.",
 			"item": [
 				{
@@ -194,7 +232,7 @@
 			]
 		},
 		{
-			"name": "1. Employees",
+			"name": "2. Employee Service",
 			"item": [
 				{
 					"name": "Create Employee",
@@ -306,7 +344,7 @@
 			]
 		},
 		{
-			"name": "2. Payroll - Salary Structures",
+			"name": "3. Payroll - Salary Structures",
 			"item": [
 				{
 					"name": "Create Salary Structure",
@@ -338,7 +376,7 @@
 			]
 		},
 		{
-			"name": "3. Payroll - Individual Payslip",
+			"name": "4. Payroll - Individual Payslip",
 			"item": [
 				{
 					"name": "Generate Employee Payroll",
@@ -408,7 +446,7 @@
 			]
 		},
 		{
-			"name": "4. Payroll - Batch Period Workflow",
+			"name": "5. Payroll - Batch Period Workflow",
 			"item": [
 				{
 					"name": "1. Create Payroll Period",
@@ -485,7 +523,7 @@
 			]
 		},
 		{
-			"name": "5. Inventory - Categories",
+			"name": "6. Inventory - Categories",
 			"item": [
 				{
 					"name": "List Categories",
@@ -538,7 +576,7 @@
 			]
 		},
 		{
-			"name": "6. Inventory - Units",
+			"name": "7. Inventory - Units",
 			"item": [
 				{
 					"name": "List Units",
@@ -591,7 +629,7 @@
 			]
 		},
 		{
-			"name": "7. Inventory - Locations",
+			"name": "8. Inventory - Locations",
 			"item": [
 				{
 					"name": "List Locations",
@@ -680,7 +718,7 @@
 			]
 		},
 		{
-			"name": "8. Inventory - Products",
+			"name": "9. Inventory - Products",
 			"item": [
 				{
 					"name": "List Products",
@@ -752,7 +790,7 @@
 			]
 		},
 		{
-			"name": "9. Inventory - Suppliers",
+			"name": "10. Inventory - Suppliers",
 			"item": [
 				{
 					"name": "List Suppliers",
@@ -823,7 +861,7 @@
 			]
 		},
 		{
-			"name": "10. Inventory - Stock",
+			"name": "11. Inventory - Stock",
 			"item": [
 				{
 					"name": "List Stock Balances",
@@ -864,7 +902,7 @@
 			]
 		},
 		{
-			"name": "11. Inventory - Stock Movements",
+			"name": "12. Inventory - Stock Movements",
 			"item": [
 				{
 					"name": "Stock In",
@@ -958,7 +996,7 @@
 			]
 		},
 		{
-			"name": "12. Inventory - Wastage",
+			"name": "13. Inventory - Wastage",
 			"item": [
 				{
 					"name": "Record Wastage",
@@ -994,7 +1032,7 @@
 			]
 		},
 		{
-			"name": "13. Inventory - Purchase Orders",
+			"name": "14. Inventory - Purchase Orders",
 			"item": [
 				{
 					"name": "List Purchase Orders",
@@ -1102,7 +1140,7 @@
 			]
 		},
 		{
-			"name": "14. Inventory - Activities (Jobs/Recipes) & Cost",
+			"name": "15. Inventory - Activities & Cost",
 			"item": [
 				{
 					"name": "Create Activity",
@@ -1171,7 +1209,7 @@
 		}
 		,
 		{
-			"name": "15. Audit",
+			"name": "16. Audit Service",
 			"description": "Read-only query API over the immutable audit trail (architecture doc Section 15) — every admin action, service enable/disable, and (best-effort inferred) domain event across the platform. Gated by audit.view.",
 			"item": [
 				{
@@ -1199,5 +1237,66 @@
 					}
 				}
 			]
-		}	]
+		},
+		{
+			"name": "17. Payment Service",
+			"description": "Payment operations routed through API Gateway (/api/v1/payments/**). Query payment history, check status of payment intents, view salary payout batches, and initiate refunds.",
+			"item": [
+				{
+					"name": "Get Payment History",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payments/history?page=0&size=20",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payments", "history"],
+							"query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+						},
+						"description": "Returns paginated payment history for the authenticated caller's organization."
+					}
+				},
+				{
+					"name": "Get Payment Status",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payments/{{paymentIntentId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payments", "{{paymentIntentId}}"]
+						},
+						"description": "Fetches payment intent details along with transaction attempts and refunds."
+					}
+				},
+				{
+					"name": "Get Batch Payout Status",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payments/batches/{{batchId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payments", "batches", "{{batchId}}"]
+						},
+						"description": "Fetches salary disbursement batch with status of each individual employee payout."
+					}
+				},
+				{
+					"name": "Initiate Refund",
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"amount\": 100.00,\n  \"reason\": \"REQUESTED_BY_CUSTOMER\"\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payments/{{paymentIntentId}}/refund",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payments", "{{paymentIntentId}}", "refund"]
+						},
+						"description": "Initiates a refund for a previously completed payment intent."
+					}
+				}
+			]
+		}
+	]
 }
