@@ -2,7 +2,7 @@
 	"info": {
 		"_postman_id": "f7a1e2d0-4c3b-4a1e-9c2d-frontendapi001",
 		"name": "InventoryOps - Frontend API Collection",
-		"description": "Everything a frontend needs, in ONE collection, routed entirely through the API Gateway (:8080) — never a direct service port. Auth flow (signup/login/refresh/logout/me), Employees, Payroll (salary structures, individual payslips, batch period workflow), and the full Inventory API (categories, units, locations, products, suppliers, stock, stock movements, wastage, purchase orders, activities/cost).\n\nHow to use:\n1. Run '0. Auth' -> 'Signup' once (or skip if an org already exists), then 'Login'. Login's Tests script auto-saves accessToken/refreshToken as collection variables.\n2. Every other folder inherits that bearer token automatically (collection-level Auth) — you never need to paste it into headers yourself.\n3. Requests that create something (Create Employee, Create Category, Create Product, ...) auto-save the returned id as a collection variable (employeeId, categoryId, productId, ...) via their Tests script, so later requests in the same folder just work.\n4. Internal-only endpoints (/internal/v1/**, service-to-service credentials, not user auth) are deliberately NOT in this collection — a frontend should never call those directly; see the root InventoryOps_Postman_Collection.json's '5. Internal Endpoints' folder if you need to exercise them for debugging.\n\nPrerequisites: eureka-server, auth-service, employee-service, payroll-service, inventory-service, and api-gateway all running (gateway last). See api-gateway/API_GATEWAY_GUIDE.md and auth-service/AUTH_SERVICE_GUIDE.md for what each route needs.",
+		"description": "Everything a frontend needs, in ONE collection, routed entirely through the API Gateway (:8080) — never a direct service port. Auth flow (signup/login/refresh/logout/me), Employees, Payroll (salary structures, individual payslips, batch period workflow), Payment (status/history/refunds), the full Inventory API (categories, units, locations, products, suppliers, stock, stock movements, wastage, purchase orders, activities/cost), and Audit (query the immutable audit trail).\n\nHow to use:\n1. Run '0. Auth' -> 'Signup' once (or skip if an org already exists), then 'Login'. Login's Tests script auto-saves accessToken/refreshToken as collection variables.\n2. Every other folder inherits that bearer token automatically (collection-level Auth) — you never need to paste it into headers yourself.\n3. Requests that create something (Create Employee, Create Category, Create Product, ...) auto-save the returned id as a collection variable (employeeId, categoryId, productId, ...) via their Tests script, so later requests in the same folder just work.\n4. Internal-only endpoints (/internal/v1/**, service-to-service credentials, not user auth) are deliberately NOT in this collection — a frontend should never call those directly; see the root InventoryOps_Postman_Collection.json's '5. Internal Endpoints' folder if you need to exercise them for debugging. This also means there's no 'create payment' request in the Payment folder — Payroll always creates payments on the backend, never a user directly.\n\nPrerequisites: eureka-server, auth-service, employee-service, payroll-service, inventory-service, payment-service, audit-service, and api-gateway all running (gateway last). See FRONTEND_INTEGRATION_GUIDE.md (repo root) for the full endpoint/role/permission reference this collection is generated against.\n\nLast updated: added Payment Service (folder 5) and Audit Service (folder 16) — both were built after the first version of this collection and were missing until now.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"auth": {
@@ -26,7 +26,10 @@
 		{ "key": "supplierId", "value": "", "type": "string" },
 		{ "key": "purchaseOrderId", "value": "", "type": "string" },
 		{ "key": "purchaseOrderItemId", "value": "", "type": "string" },
-		{ "key": "activityId", "value": "", "type": "string" }
+		{ "key": "activityId", "value": "", "type": "string" },
+		{ "key": "paymentIntentId", "value": "", "type": "string" },
+		{ "key": "batchId", "value": "", "type": "string" },
+		{ "key": "refundId", "value": "", "type": "string" }
 	],
 	"item": [
 		{
@@ -485,7 +488,87 @@
 			]
 		},
 		{
-			"name": "5. Inventory - Categories",
+			"name": "5. Payment",
+			"description": "Payment Service's public API — status/history/refunds. There is no public 'create payment' endpoint here on purpose: payments are always created by Payroll on the backend (via its own internal-service-authenticated call), never directly by an end user through this API — see payment-service/AUDIT_SERVICE_GUIDE.md's sibling doc, payment-service's own guide, for why.",
+			"item": [
+				{
+					"name": "Get Payment Status",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payments/{{paymentIntentId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payments", "{{paymentIntentId}}"]
+						},
+						"description": "Includes transactions and refunds for this payment."
+					}
+				},
+				{
+					"name": "Get Payment History (paginated)",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payments/history?page=0&size=20",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payments", "history"],
+							"query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }]
+						},
+						"description": "Organization comes from the gateway-injected token — never pass an orgId yourself."
+					}
+				},
+				{
+					"name": "Get Salary Payout Batch",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payments/batches/{{batchId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payments", "batches", "{{batchId}}"]
+						},
+						"description": "batchId comes from Payroll's own process-period response, or from Payroll's batch-status endpoint — not created here."
+					}
+				},
+				{
+					"name": "Initiate Refund",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"var body = pm.response.json();",
+									"if (body.refundId) { pm.collectionVariables.set('refundId', body.refundId); }"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [{ "key": "Content-Type", "value": "application/json" }],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"amount\": 500.00,\n  \"reason\": \"Duplicate payout, requested by Finance\"\n}"
+						},
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payments/{{paymentIntentId}}/refund",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payments", "{{paymentIntentId}}", "refund"]
+						}
+					}
+				},
+				{
+					"name": "Get Refund Status",
+					"request": {
+						"method": "GET",
+						"url": {
+							"raw": "{{gateway_url}}/api/v1/payments/refunds/{{refundId}}",
+							"host": ["{{gateway_url}}"],
+							"path": ["api", "v1", "payments", "refunds", "{{refundId}}"]
+						}
+					}
+				}
+			]
+		},		{
+			"name": "6. Inventory - Categories",
 			"item": [
 				{
 					"name": "List Categories",
@@ -538,7 +621,7 @@
 			]
 		},
 		{
-			"name": "6. Inventory - Units",
+			"name": "7. Inventory - Units",
 			"item": [
 				{
 					"name": "List Units",
@@ -591,7 +674,7 @@
 			]
 		},
 		{
-			"name": "7. Inventory - Locations",
+			"name": "8. Inventory - Locations",
 			"item": [
 				{
 					"name": "List Locations",
@@ -680,7 +763,7 @@
 			]
 		},
 		{
-			"name": "8. Inventory - Products",
+			"name": "9. Inventory - Products",
 			"item": [
 				{
 					"name": "List Products",
@@ -752,7 +835,7 @@
 			]
 		},
 		{
-			"name": "9. Inventory - Suppliers",
+			"name": "10. Inventory - Suppliers",
 			"item": [
 				{
 					"name": "List Suppliers",
@@ -823,7 +906,7 @@
 			]
 		},
 		{
-			"name": "10. Inventory - Stock",
+			"name": "11. Inventory - Stock",
 			"item": [
 				{
 					"name": "List Stock Balances",
@@ -864,7 +947,7 @@
 			]
 		},
 		{
-			"name": "11. Inventory - Stock Movements",
+			"name": "12. Inventory - Stock Movements",
 			"item": [
 				{
 					"name": "Stock In",
@@ -958,7 +1041,7 @@
 			]
 		},
 		{
-			"name": "12. Inventory - Wastage",
+			"name": "13. Inventory - Wastage",
 			"item": [
 				{
 					"name": "Record Wastage",
@@ -994,7 +1077,7 @@
 			]
 		},
 		{
-			"name": "13. Inventory - Purchase Orders",
+			"name": "14. Inventory - Purchase Orders",
 			"item": [
 				{
 					"name": "List Purchase Orders",
@@ -1102,7 +1185,7 @@
 			]
 		},
 		{
-			"name": "14. Inventory - Activities (Jobs/Recipes) & Cost",
+			"name": "15. Inventory - Activities (Jobs/Recipes) & Cost",
 			"item": [
 				{
 					"name": "Create Activity",
@@ -1171,7 +1254,7 @@
 		}
 		,
 		{
-			"name": "15. Audit",
+			"name": "16. Audit",
 			"description": "Read-only query API over the immutable audit trail (architecture doc Section 15) — every admin action, service enable/disable, and (best-effort inferred) domain event across the platform. Gated by audit.view.",
 			"item": [
 				{
